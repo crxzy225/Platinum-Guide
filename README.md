@@ -36,6 +36,16 @@ Sony has no official trophy API for outside apps, so the script uses the same un
 - **A spare PSN account is safest** for the secret. Sony doesn't officially support this method. Many trophy sites use it and bans seem rare.
 - Free GitHub Pages needs a public repo. The saved data is only what's already public on PSN.
 
+## Live search for anyone (Vercel)
+
+Hosted on Vercel, the site searches **any** public PSN username live. Visitors don't sign in or request anything. The small functions in `api/` ask Sony at the moment of the search, using the `PSN_NPSSO` environment variable, and the token never reaches the browser.
+
+1. Go to [vercel.com](https://vercel.com) → **Continue with GitHub** → **Add New… → Project** → import this repo (Framework: Other, no build command).
+2. Under **Environment Variables**, add `PSN_NPSSO` with the spare account's npsso value.
+3. Click **Deploy**. Search any username, or share a link like `https://<your-site>.vercel.app/?player=SomeName`.
+
+The app checks `api/ping`. On Vercel it uses live search, and on GitHub Pages it falls back to the saved-data and request flow.
+
 ## Run it locally
 
 ```bash
@@ -62,6 +72,7 @@ PSN_NPSSO=... node scripts/fetch-trophies.mjs   # optional: fetch real data loca
 | `players.json` | PSN usernames to track |
 | `scripts/player-request.mjs` | Handles "Add player: name" issues |
 | `scripts/fetch-trophies.mjs` | Fetches trophy data from PSN (Node 20+, no packages) |
+| `api/*.js`, `lib/psn.js` | Live search functions (Vercel) |
 | `.github/workflows/site.yml` | Runs the fetch every 6 hours and publishes to Pages |
 | `data/` | Saved trophy data (written by the Action) |
 

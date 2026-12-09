@@ -9,7 +9,18 @@ const store = {
   del: (k) => localStorage.removeItem("pp:" + k),
 };
 
-// ---------- saved trophy data ----------
+// ---------- live search (when hosted with the /api functions, e.g. on Vercel) ----------
+const LIVE = await fetch("api/ping", { cache: "no-store" })
+  .then((r) => r.ok && (r.headers.get("content-type") || "").includes("json"))
+  .catch(() => false);
+async function apiGet(path) {
+  const res = await fetch(path);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status}).`);
+  return data;
+}
+
+// ---------- saved trophy data (GitHub Pages fallback) ----------
 // A scheduled GitHub Action (scripts/fetch-trophies.mjs) saves each player's
 // public trophies as JSON under data/. The app only reads those files.
 const dataGet = async (path) => {
@@ -36,6 +47,12 @@ const state = {
 const dir = () => "players/" + store.get("user").onlineId.toLowerCase() + "/";
 
 async function choosePlayer(name, fresh) {
+  if (LIVE) {
+    const user = await apiGet("api/user?name=" + encodeURIComponent(name));
+    await apiGet("api/titles?accountId=" + user.accountId); // fails early if their trophies are private
+    store.set("user", user);
+    return;
+  }
   const { players } = await loadIndex(fresh);
   const p = players.find((x) => x.onlineId.toLowerCase() === name.toLowerCase());
   if (!p) throw Object.assign(new Error("not tracked"), { notTracked: name });
@@ -58,7 +75,7 @@ async function loadTitles() {
 
 async function loadBaseTitles() {
   if (state.mode === "demo") return DEMO_TITLES.map((t) => ({ ...t, trophyTitlePlatform: "Sample · " + t.trophyTitlePlatform }));
-  const data = await dataGet(dir() + "titles.json");
+  const data = LIVE ? await apiGet("api/titles?accountId=" + store.get("user").accountId) : await dataGet(dir() + "titles.json");
   state.fetchedAt = data.fetchedAt;
   return data.titles;
 }
@@ -66,6 +83,10 @@ async function loadBaseTitles() {
 async function loadTrophies(title) {
   if (isImported(title)) return getImports().find((g) => g.id === title.npCommunicationId).trophies;
   if (state.mode === "demo") return DEMO_TROPHIES[title.npCommunicationId];
+  if (LIVE) {
+    const q = new URLSearchParams({ accountId: store.get("user").accountId, game: title.npCommunicationId, svc: title.npServiceName || "trophy2" });
+    return (await apiGet("api/trophies?" + q)).trophies;
+  }
   try { return (await dataGet(dir() + "games/" + encodeURIComponent(title.npCommunicationId) + ".json")).trophies; }
   catch { throw new Error("This game's trophies haven't been saved yet. They'll appear after the next update."); }
 }
@@ -123,7 +144,8 @@ async function showHome() {
   catch (e) { app.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
   const q = store.get("homeQ", "");
   app.innerHTML = `
-    <div class="game-head"><h1>Your games</h1><button class="primary" id="addGameBtn" type="button">＋ Add a game</button></div>
+    ${LIVE ? `<form id="homeSearch" class="controls" style="margin-top:0"><input id="homeName" placeholder="Search a PSN username" maxlength="16" autocomplete="off" spellcheck="false" style="flex:1" /><button class="primary">Search</button></form>` : ""}
+    <div class="game-head"><h1>${state.mode === "live" ? esc(store.get("user").onlineId) + "'s games" : "Your games"}</h1><button class="primary" id="addGameBtn" type="button">＋ Add a game</button></div>
     <p class="muted">${state.mode === "demo" ? (getImports().length ? "Games you added, then made-up sample games." : "These are made-up sample games. Tap “Add a game” to paste in one of your own.") : `${titles.length} games with trophies${state.fetchedAt ? ` · updated ${ago(state.fetchedAt)}` : ""}.`}</p>
     <input id="gameSearch" placeholder="Search games" value="${esc(q)}" style="width:100%;max-width:340px" />
     <div class="games" id="games"></div>`;
@@ -141,6 +163,12 @@ async function showHome() {
   };
   draw(q);
   document.getElementById("addGameBtn").onclick = openImport;
+  const hs = document.getElementById("homeSearch");
+  if (hs) hs.onsubmit = (e) => {
+    e.preventDefault();
+    document.getElementById("settingsBtn").click();
+    setTimeout(() => { document.getElementById("userInput").value = document.getElementById("homeName").value.trim(); document.getElementById("connectBtn").click(); }, 50);
+  };
   document.getElementById("gameSearch").oninput = (e) => { store.set("homeQ", e.target.value); draw(e.target.value); };
   document.getElementById("games").onclick = (e) => {
     const b = e.target.closest(".game");
@@ -306,10 +334,10 @@ const dlg = document.getElementById("settings");
 const errEl = document.getElementById("settingsError");
 const showErr = (m) => { errEl.textContent = m; errEl.hidden = false; };
 document.getElementById("settingsBtn").onclick = async () => {
-  const { players } = await loadIndex();
+  const { players } = LIVE ? { players: [] } : await loadIndex();
   document.getElementById("playerList").innerHTML = players.length
     ? players.map((p) => `<button type="button" class="chip" data-name="${esc(p.onlineId)}">${esc(p.onlineId)}</button>`).join("")
-    : `<span class="muted" style="font-size:14px">No players saved yet.</span>`;
+    : LIVE ? "" : `<span class="muted" style="font-size:14px">No players saved yet.</span>`;
   document.getElementById("userInput").value = store.get("user")?.onlineId || "";
   errEl.hidden = true; dlg.showModal();
 };
@@ -323,6 +351,8 @@ document.getElementById("connectBtn").onclick = async () => {
   errEl.hidden = true;
   if (!name) return showErr("Type a PSN username.");
   if (!/^[A-Za-z0-9_-]{3,16}$/.test(name)) return showErr("PSN usernames are 3–16 letters, numbers, - or _.");
+  const btn = document.getElementById("connectBtn");
+  btn.disabled = true; btn.textContent = "Searching…";
   try { await choosePlayer(name, true); state.mode = "live"; updateBadge(); dlg.close(); showHome(); }
   catch (e) {
     if (!e.notTracked) return showErr(e.message);
@@ -331,6 +361,7 @@ document.getElementById("connectBtn").onclick = async () => {
       <a class="reqbtn" href="${esc(requestUrl(name))}" target="_blank" rel="noopener">Request ${esc(name)} on GitHub</a><br>
       <span class="muted" style="font-size:13px">Opens a pre-filled request. Just press Submit (needs a free GitHub account). Their trophies must be public. After about 2 minutes, press Show trophies again.</span>`;
   }
+  finally { btn.disabled = false; btn.textContent = "Show trophies"; }
 };
 document.getElementById("demoBtn").onclick = () => { store.del("user"); state.mode = "demo"; updateBadge(); dlg.close(); showHome(); };
 
@@ -368,7 +399,10 @@ document.getElementById("impSave").onclick = () => {
 };
 
 // ---------- start ----------
-if (!store.get("user")) {
+const linked = new URLSearchParams(location.search).get("player");
+if (linked) {
+  try { await choosePlayer(linked, true); state.mode = "live"; } catch { /* fall through to normal start */ }
+} else if (!store.get("user") && !LIVE) {
   const { players } = await loadIndex();
   if (players.length === 1) { store.set("user", players[0]); state.mode = "live"; }
 }
