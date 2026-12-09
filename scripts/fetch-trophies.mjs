@@ -98,7 +98,7 @@ async function main() {
   const npsso = process.env.PSN_NPSSO?.trim();
   if (!npsso) throw new Error("Set the PSN_NPSSO secret first (see README).");
   const players = ((await readJson(join(ROOT, "players.json"), {})).players || []).filter((p) => p && p !== "YourPSNName");
-  if (!players.length) throw new Error("Add at least one PSN username to players.json.");
+  if (!players.length) { console.log("::warning::No players in players.json yet, so there's nothing to fetch."); return; }
   token = await signIn(npsso);
 
   const index = await readJson(join(DATA, "index.json"), { players: [] });
