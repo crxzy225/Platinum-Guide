@@ -1,0 +1,367 @@
+import { DEMO_TITLES, DEMO_TROPHIES } from "./demo-data.js";
+import { parseTrophyText } from "./importer.js";
+import { TIERS, earnedRate, easeScore, tierFor, sortTrophies } from "./ranking.js";
+
+// ---------- storage ----------
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem("pp:" + k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem("pp:" + k, JSON.stringify(v)),
+  del: (k) => localStorage.removeItem("pp:" + k),
+};
+
+// ---------- saved trophy data ----------
+// A scheduled GitHub Action (scripts/fetch-trophies.mjs) saves each player's
+// public trophies as JSON under data/. The app only reads those files.
+const dataGet = async (path) => {
+  const res = await fetch("data/" + path, { cache: "no-cache" });
+  if (!res.ok) throw Object.assign(new Error(`Missing data/${path}`), { status: res.status });
+  return res.json();
+};
+let indexPromise;
+const loadIndex = () => (indexPromise ||= dataGet("index.json").catch(() => ({ players: [] })));
+
+const state = {
+  mode: store.get("user") ? "live" : "demo",
+  view: { sort: "easiest", hideEarned: true, types: new Set(["bronze", "silver", "gold"]), q: "", pinnedOnly: false },
+};
+
+const dir = () => "players/" + store.get("user").onlineId.toLowerCase() + "/";
+
+async function choosePlayer(name) {
+  const { players } = await loadIndex();
+  const p = players.find((x) => x.onlineId.toLowerCase() === name.toLowerCase());
+  if (!p) throw new Error(`"${name}" isn't set up yet. Add the username to players.json on GitHub; the site picks it up after the next update (a few minutes). If it still doesn't appear, check the player's trophies are set to Anyone.`);
+  store.set("user", p);
+}
+
+// ---------- games pasted in by the player ----------
+const getImports = () => store.get("imports", []);
+const saveImports = (list) => store.set("imports", list);
+const isImported = (title) => title.npCommunicationId.startsWith("IMP-");
+function asTitle(g) {
+  const rest = g.trophies.filter((t) => t.trophyType !== "platinum");
+  const got = rest.filter((t) => t.earned).length;
+  return { npCommunicationId: g.id, trophyTitleName: g.name, trophyTitlePlatform: "Added by you", progress: rest.length ? Math.round((got / rest.length) * 100) : 0 };
+}
+
+async function loadTitles() {
+  return [...getImports().map(asTitle), ...(await loadBaseTitles())];
+}
+
+async function loadBaseTitles() {
+  if (state.mode === "demo") return DEMO_TITLES.map((t) => ({ ...t, trophyTitlePlatform: "Sample · " + t.trophyTitlePlatform }));
+  const data = await dataGet(dir() + "titles.json");
+  state.fetchedAt = data.fetchedAt;
+  return data.titles;
+}
+
+async function loadTrophies(title) {
+  if (isImported(title)) return getImports().find((g) => g.id === title.npCommunicationId).trophies;
+  if (state.mode === "demo") return DEMO_TROPHIES[title.npCommunicationId];
+  try { return (await dataGet(dir() + "games/" + encodeURIComponent(title.npCommunicationId) + ".json")).trophies; }
+  catch { throw new Error("This game's trophies haven't been saved yet. They'll appear after the next update."); }
+}
+
+function ago(iso) {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
+}
+
+// ---------- per-game notes (pins, personal difficulty, missable) ----------
+const notesKey = (title) => "notes:" + title.npCommunicationId;
+const getNotes = (title) => store.get(notesKey(title), {});
+function setNote(title, trophyId, patch) {
+  const notes = getNotes(title);
+  notes[trophyId] = { ...notes[trophyId], ...patch };
+  store.set(notesKey(title), notes);
+}
+
+// ---------- guides ----------
+function guideLinks(game, trophy) {
+  const q = (s) => encodeURIComponent(s);
+  const g = (site) => `https://www.google.com/search?q=${q(`site:${site} "${game}" "${trophy}"`)}`;
+  return [
+    ["YouTube", `https://www.youtube.com/results?search_query=${q(`${game} ${trophy} trophy guide`)}`],
+    ["PowerPyx", g("powerpyx.com")],
+    ["PSNProfiles", g("psnprofiles.com")],
+    ["PlayStationTrophies", g("playstationtrophies.org")],
+  ];
+}
+function roadmapLinks(game) {
+  const q = encodeURIComponent;
+  return [
+    ["Trophy roadmap", `https://www.google.com/search?q=${q(`${game} trophy guide roadmap`)}`],
+    ["Missable trophies", `https://www.google.com/search?q=${q(`${game} missable trophies`)}`],
+  ];
+}
+
+// ---------- rendering ----------
+const app = document.getElementById("app");
+const esc = (s = "") => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ICON = { bronze: "🥉", silver: "🥈", gold: "🥇", platinum: "🏆" };
+
+function updateBadge() {
+  document.getElementById("modeBadge").textContent = state.mode === "demo" ? "Demo data" : store.get("user").onlineId;
+}
+
+async function showHome() {
+  state.title = null;
+  history.replaceState(null, "", location.pathname);
+  app.innerHTML = `<p class="muted">Loading your games…</p>`;
+  let titles;
+  try { titles = await loadTitles(); }
+  catch (e) { app.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  const q = store.get("homeQ", "");
+  app.innerHTML = `
+    <div class="game-head"><h1>Your games</h1><button class="primary" id="addGameBtn" type="button">＋ Add a game</button></div>
+    <p class="muted">${state.mode === "demo" ? (getImports().length ? "Games you added, then made-up sample games." : "These are made-up sample games. Tap “Add a game” to paste in one of your own.") : `${titles.length} games with trophies${state.fetchedAt ? ` · updated ${ago(state.fetchedAt)}` : ""}.`}</p>
+    <input id="gameSearch" placeholder="Search games" value="${esc(q)}" style="width:100%;max-width:340px" />
+    <div class="games" id="games"></div>`;
+  const draw = (q) => {
+    const list = titles.filter((t) => t.trophyTitleName.toLowerCase().includes(q.toLowerCase()));
+    document.getElementById("games").innerHTML = list.map((t) => `
+      <button class="game" data-id="${esc(t.npCommunicationId)}">
+        ${t.trophyTitleIconUrl ? `<img src="${esc(t.trophyTitleIconUrl)}" alt="" loading="lazy" />` : `<span class="ph">🎮</span>`}
+        <span style="flex:1;min-width:0">
+          <span class="name">${esc(t.trophyTitleName)}</span><br />
+          <span class="muted" style="font-size:13px">${esc(t.trophyTitlePlatform)} · ${t.progress}%</span>
+          <span class="bar"><span style="width:${t.progress}%"></span></span>
+        </span>
+      </button>`).join("") || `<p class="empty">No games match.</p>`;
+  };
+  draw(q);
+  document.getElementById("addGameBtn").onclick = openImport;
+  document.getElementById("gameSearch").oninput = (e) => { store.set("homeQ", e.target.value); draw(e.target.value); };
+  document.getElementById("games").onclick = (e) => {
+    const b = e.target.closest(".game");
+    if (b) showGame(titles.find((t) => t.npCommunicationId === b.dataset.id));
+  };
+}
+
+async function showGame(title) {
+  state.title = title;
+  history.replaceState(null, "", "#" + encodeURIComponent(title.npCommunicationId));
+  app.innerHTML = `<p class="muted">Loading trophies…</p>`;
+  try { state.trophies = await loadTrophies(title); }
+  catch (e) { app.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  state.revealed = new Set();
+  renderGame();
+}
+
+function renderGame() {
+  const title = state.title, v = state.view, notes = getNotes(title);
+  const all = state.trophies;
+  const plat = all.find((t) => t.trophyType === "platinum");
+  const rest = all.filter((t) => t.trophyType !== "platinum");
+  const earned = rest.filter((t) => t.earned).length;
+  const remaining = rest.filter((t) => !t.earned);
+  const next = sortTrophies(remaining, "easiest", notes).slice(0, 5);
+  const count = (type) => `${rest.filter((t) => t.trophyType === type && t.earned).length}/${rest.filter((t) => t.trophyType === type).length}`;
+
+  let list = rest.filter((t) =>
+    v.types.has(t.trophyType) &&
+    (!v.hideEarned || !t.earned) &&
+    (!v.pinnedOnly || notes[t.trophyId]?.pinned) &&
+    (!v.q || (t.trophyName + " " + t.trophyDetail).toLowerCase().includes(v.q.toLowerCase())));
+  list = sortTrophies(list, v.sort, notes);
+
+  let body;
+  if (!list.length) body = `<p class="empty">${remaining.length ? "Nothing matches these filters." : "Every trophy earned. Nice."}</p>`;
+  else if (v.sort === "easiest" || v.sort === "hardest") {
+    const tiers = v.sort === "easiest" ? TIERS : [...TIERS].reverse();
+    body = tiers.map((tier) => {
+      const items = list.filter((t) => tierFor(easeScore(t, notes[t.trophyId]?.difficulty)).id === tier.id);
+      if (!items.length) return "";
+      return `<section class="tier"><h3 class="${tier.cls}">${tier.label} <span class="n">${items.length} · ${tier.hint}</span></h3>${items.map((t) => trophyCard(t, notes)).join("")}</section>`;
+    }).join("");
+  } else body = list.map((t) => trophyCard(t, notes)).join("");
+
+  app.innerHTML = `
+    <div class="row" style="margin:0;justify-content:space-between"><button class="ghost" id="backBtn">← All games</button>
+    ${isImported(title) ? `<button class="ghost" id="removeGameBtn">Remove this game</button>` : ""}</div>
+    <div class="game-head" style="margin-top:12px">
+      <div>
+        <h1>${esc(title.trophyTitleName)}</h1>
+        <div class="counts">
+          <span><span class="dot bronze"></span>${count("bronze")}</span>
+          <span><span class="dot silver"></span>${count("silver")}</span>
+          <span><span class="dot gold"></span>${count("gold")}</span>
+          ${plat ? `<span><span class="dot platinum"></span>${plat.earned ? "Platinum earned" : `Platinum: ${earnedRate(plat)}% of players`}</span>` : ""}
+        </div>
+      </div>
+      <div style="min-width:220px">
+        <div class="muted" style="font-size:14px">${earned} of ${rest.length} earned · ${remaining.length} to go</div>
+        <div class="bar"><span style="width:${rest.length ? (earned / rest.length) * 100 : 0}%"></span></div>
+        <div class="guides">${roadmapLinks(title.trophyTitleName).map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join("")}</div>
+      </div>
+    </div>
+
+    ${next.length ? `<div class="next-up"><strong>Next up: your 5 easiest wins</strong>
+      <ol>${next.map((t) => `<li>${esc(isHidden(t) ? "Hidden trophy" : t.trophyName)} <span class="muted">· ${earnedRate(t)}% of players</span></li>`).join("")}</ol></div>` : ""}
+
+    <div class="controls">
+      <label>Sort
+        <select id="sortSel">
+          <option value="easiest">Easiest first</option>
+          <option value="hardest">Hardest first</option>
+          <option value="type">By trophy type</option>
+          <option value="default">Game order</option>
+        </select>
+      </label>
+      ${["bronze", "silver", "gold"].map((t) => `<button class="chip" data-type="${t}" aria-pressed="${v.types.has(t)}">${ICON[t]} ${t}</button>`).join("")}
+      <button class="chip" id="hideEarned" aria-pressed="${v.hideEarned}">Hide earned</button>
+      <button class="chip" id="pinnedOnly" aria-pressed="${v.pinnedOnly}">📌 Focus list</button>
+      <span class="spacer"></span>
+      <input id="tq" placeholder="Search trophies" value="${esc(v.q)}" />
+    </div>
+    <div id="list">${body}</div>`;
+
+  document.getElementById("sortSel").value = v.sort;
+  bindGame();
+}
+
+const isHidden = (t) => t.trophyHidden && !t.earned;
+
+function trophyCard(t, notes) {
+  const n = notes[t.trophyId] || {};
+  const rate = earnedRate(t);
+  const tier = tierFor(rate);
+  const masked = isHidden(t) && !state.revealed.has(t.trophyId);
+  const icon = t.trophyIconUrl ? `<img src="${esc(t.trophyIconUrl)}" alt="" loading="lazy" />` : ICON[t.trophyType];
+  return `
+  <article class="trophy ${t.earned ? "earned" : ""} ${n.pinned ? "pinned" : ""}" data-id="${t.trophyId}">
+    <div class="ticon" title="${t.trophyType}">${masked ? "❔" : icon}</div>
+    <div>
+      <div class="tname">
+        ${masked ? `<button class="hidden-reveal" data-act="reveal">Hidden trophy · show (spoiler)</button>` : esc(t.trophyName)}
+        <span class="rarity ${tier.cls}">${rate}% of players</span>
+        ${n.missable ? `<span class="tag">Missable</span>` : ""}
+        ${t.earned ? `<span class="muted" style="font-size:12px">✓ Earned</span>` : ""}
+      </div>
+      ${masked ? "" : `<div class="tdetail">${esc(t.trophyDetail)}</div>
+      <div class="guides">${guideLinks(state.title.trophyTitleName, t.trophyName).map(([name, u]) => `<a href="${u}" target="_blank" rel="noopener">${name}</a>`).join("")}</div>`}
+    </div>
+    <div class="side">
+      <select data-act="difficulty" title="Your own difficulty rating changes the sort">
+        <option value="">My rating…</option>
+        ${[1, 2, 3, 4, 5].map((d) => `<option value="${d}" ${n.difficulty == d ? "selected" : ""}>${["", "1 · Trivial", "2 · Easy", "3 · Medium", "4 · Hard", "5 · Brutal"][d]}</option>`).join("")}
+      </select>
+      <button data-act="pin">${n.pinned ? "📌 Unpin" : "📌 Focus"}</button>
+      ${isImported(state.title) ? `<button data-act="earned">${t.earned ? "Undo earned" : "✓ Got it"}</button>` : ""}
+      <button data-act="missable" class="ghost">${n.missable ? "Not missable" : "Mark missable"}</button>
+    </div>
+  </article>`;
+}
+
+function bindGame() {
+  const v = state.view, title = state.title;
+  document.getElementById("backBtn").onclick = showHome;
+  const rm = document.getElementById("removeGameBtn");
+  if (rm) rm.onclick = () => {
+    if (rm.dataset.sure) { saveImports(getImports().filter((g) => g.id !== title.npCommunicationId)); showHome(); }
+    else { rm.dataset.sure = "1"; rm.textContent = "Tap again to remove"; }
+  };
+  document.getElementById("sortSel").onchange = (e) => { v.sort = e.target.value; renderGame(); };
+  document.querySelectorAll(".chip[data-type]").forEach((b) => b.onclick = () => {
+    v.types.has(b.dataset.type) ? v.types.delete(b.dataset.type) : v.types.add(b.dataset.type); renderGame();
+  });
+  document.getElementById("hideEarned").onclick = () => { v.hideEarned = !v.hideEarned; renderGame(); };
+  document.getElementById("pinnedOnly").onclick = () => { v.pinnedOnly = !v.pinnedOnly; renderGame(); };
+  const tq = document.getElementById("tq");
+  tq.oninput = () => { v.q = tq.value; renderGame(); const el = document.getElementById("tq"); el.focus(); el.setSelectionRange(v.q.length, v.q.length); };
+  const list = document.getElementById("list");
+  list.onclick = (e) => {
+    const btn = e.target.closest("[data-act]"); if (!btn || btn.tagName === "SELECT") return;
+    const id = Number(btn.closest(".trophy").dataset.id), n = getNotes(title)[id] || {};
+    if (btn.dataset.act === "reveal") state.revealed.add(id);
+    if (btn.dataset.act === "pin") setNote(title, id, { pinned: !n.pinned });
+    if (btn.dataset.act === "missable") setNote(title, id, { missable: !n.missable });
+    if (btn.dataset.act === "earned") {
+      const list = getImports(), g = list.find((x) => x.id === title.npCommunicationId);
+      const t = g.trophies.find((x) => x.trophyId === id); t.earned = !t.earned;
+      saveImports(list); state.trophies = g.trophies;
+    }
+    renderGame();
+  };
+  list.onchange = (e) => {
+    if (e.target.dataset.act !== "difficulty") return;
+    const id = Number(e.target.closest(".trophy").dataset.id);
+    setNote(title, id, { difficulty: e.target.value ? Number(e.target.value) : undefined });
+    renderGame();
+  };
+}
+
+// ---------- player dialog ----------
+const dlg = document.getElementById("settings");
+const errEl = document.getElementById("settingsError");
+const showErr = (m) => { errEl.textContent = m; errEl.hidden = false; };
+document.getElementById("settingsBtn").onclick = async () => {
+  const { players } = await loadIndex();
+  document.getElementById("playerList").innerHTML = players.length
+    ? players.map((p) => `<button type="button" class="chip" data-name="${esc(p.onlineId)}">${esc(p.onlineId)}</button>`).join("")
+    : `<span class="muted" style="font-size:14px">No players saved yet.</span>`;
+  document.getElementById("userInput").value = store.get("user")?.onlineId || "";
+  errEl.hidden = true; dlg.showModal();
+};
+document.getElementById("playerList").onclick = (e) => {
+  const b = e.target.closest("[data-name]");
+  if (b) { document.getElementById("userInput").value = b.dataset.name; document.getElementById("connectBtn").click(); }
+};
+document.getElementById("homeBtn").onclick = showHome;
+document.getElementById("connectBtn").onclick = async () => {
+  const name = document.getElementById("userInput").value.trim();
+  errEl.hidden = true;
+  if (!name) return showErr("Type a PSN username.");
+  try { await choosePlayer(name); state.mode = "live"; updateBadge(); dlg.close(); showHome(); }
+  catch (e) { showErr(e.message); }
+};
+document.getElementById("demoBtn").onclick = () => { store.del("user"); state.mode = "demo"; updateBadge(); dlg.close(); showHome(); };
+
+// ---------- add a game by pasting ----------
+const imp = document.getElementById("importDlg");
+let parsed = null;
+function openImport() {
+  parsed = null;
+  for (const id of ["impName", "impText"]) document.getElementById(id).value = "";
+  document.getElementById("impPreview").innerHTML = "";
+  document.getElementById("impSave").disabled = true;
+  imp.showModal();
+}
+function previewImport() {
+  const out = document.getElementById("impPreview");
+  const text = document.getElementById("impText").value;
+  parsed = null; document.getElementById("impSave").disabled = true;
+  if (!text.trim()) { out.innerHTML = ""; return; }
+  try {
+    parsed = parseTrophyText(text);
+    const got = parsed.filter((t) => t.earned).length;
+    out.innerHTML = `<p><strong>Found ${parsed.length} trophies</strong>${got ? `, ${got} already earned` : ""}. Check a few below, then save. You can tick off earned ones later.</p>
+      <ul class="preview">${parsed.slice(0, 6).map((t) => `<li>${esc(t.trophyName)} <span class="muted">· ${esc(t.trophyEarnedRate)}%${t.earned ? " · earned" : ""}</span></li>`).join("")}${parsed.length > 6 ? `<li class="muted">…and ${parsed.length - 6} more</li>` : ""}</ul>`;
+    document.getElementById("impSave").disabled = false;
+  } catch (e) { out.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+document.getElementById("impText").oninput = previewImport;
+document.getElementById("impSave").onclick = () => {
+  if (!parsed) return;
+  const name = document.getElementById("impName").value.trim() || "My game";
+  const g = { id: "IMP-" + Date.now().toString(36), name, trophies: parsed, addedAt: new Date().toISOString() };
+  saveImports([g, ...getImports()]);
+  imp.close();
+  showGame(asTitle(g));
+};
+
+// ---------- start ----------
+if (!store.get("user")) {
+  const { players } = await loadIndex();
+  if (players.length === 1) { store.set("user", players[0]); state.mode = "live"; }
+}
+updateBadge();
+const startId = decodeURIComponent(location.hash.slice(1));
+if (startId) {
+  loadTitles().then((ts) => { const t = ts.find((x) => x.npCommunicationId === startId); t ? showGame(t) : showHome(); }).catch(showHome);
+} else showHome();
+document.getElementById("userInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); document.getElementById("connectBtn").click(); }
+});

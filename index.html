@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Platinum Planner</title>
+  <meta name="claude:search" content="A dark-themed trophy tracker for PlayStation games that sorts the trophies a player still needs from easiest to hardest, grouped into quick wins, steady progress, challenging and ultra rare. Players pin a focus list, rate difficulty, tag missables and open guide searches for each trophy. It reads saved public trophy lists for chosen PSN usernames and shows sample games until one is set up." />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏆</text></svg>" />
+</head>
+<body>
+  <header class="topbar">
+    <button class="brand" id="homeBtn" type="button">🏆 Platinum Planner</button>
+    <div class="topbar-right">
+      <span id="modeBadge" class="badge"></span>
+      <button id="settingsBtn" class="ghost" type="button">Player</button>
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <dialog id="settings">
+    <form method="dialog" id="settingsForm">
+      <h2>Choose a player</h2>
+      <div id="playerList" class="row" style="margin:0 0 6px"></div>
+      <label>PSN username
+        <input id="userInput" autocomplete="off" spellcheck="false" placeholder="Online ID" maxlength="16" />
+      </label>
+      <p class="muted" style="font-size:14px">Players are listed in <code>players.json</code> in the GitHub repo, and their trophies must be public (PS5: Settings → Users and Accounts → Privacy → Gaming → Trophies → Anyone). Data updates every 6 hours.</p>
+      <p id="settingsError" class="error" hidden></p>
+      <div class="row">
+        <button id="connectBtn" type="button" class="primary">Show trophies</button>
+        <button id="demoBtn" type="button">Use demo data</button>
+        <button value="close" class="ghost">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="importDlg">
+    <form method="dialog">
+      <h2>Add a game</h2>
+      <ol class="steps">
+        <li>On your phone, open your profile on a trophy site such as <a href="https://psnprofiles.com" target="_blank" rel="noopener">PSNProfiles</a> (search your PSN name) and open the game.</li>
+        <li>Select all the text on the page, copy it, and paste it below. The rarity % next to each trophy is what the sort uses.</li>
+      </ol>
+      <label>Game name
+        <input id="impName" placeholder="e.g. Astro Bot" />
+      </label>
+      <label>Paste the trophy list
+        <textarea id="impText" rows="7" placeholder="Trophy name&#10;What to do&#10;12.3%&#10;…"></textarea>
+      </label>
+      <div id="impPreview"></div>
+      <div class="row">
+        <button id="impSave" type="button" class="primary" disabled>Save game</button>
+        <button value="close" class="ghost">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
