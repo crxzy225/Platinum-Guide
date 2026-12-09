@@ -18,7 +18,15 @@ const dataGet = async (path) => {
   return res.json();
 };
 let indexPromise;
-const loadIndex = () => (indexPromise ||= dataGet("index.json").catch(() => ({ players: [] })));
+const loadIndex = (fresh) => ((fresh || !indexPromise) ? (indexPromise = dataGet("index.json").catch(() => ({ players: [] }))) : indexPromise);
+
+// Where "request a player" sends people: this site's GitHub repo.
+const REPO = (() => {
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/);
+  const repo = location.pathname.split("/").filter(Boolean)[0];
+  return m && repo ? `https://github.com/${m[1]}/${repo}` : "https://github.com/crxzy225/Platinum-Guide";
+})();
+const requestUrl = (name) => `${REPO}/issues/new?title=${encodeURIComponent("Add player: " + name)}&body=${encodeURIComponent("Please add this PSN player to Platinum Planner. Just press Submit: a bot does the rest and replies here in about 2 minutes.")}`;
 
 const state = {
   mode: store.get("user") ? "live" : "demo",
@@ -27,10 +35,10 @@ const state = {
 
 const dir = () => "players/" + store.get("user").onlineId.toLowerCase() + "/";
 
-async function choosePlayer(name) {
-  const { players } = await loadIndex();
+async function choosePlayer(name, fresh) {
+  const { players } = await loadIndex(fresh);
   const p = players.find((x) => x.onlineId.toLowerCase() === name.toLowerCase());
-  if (!p) throw new Error(`"${name}" isn't set up yet. Add the username to players.json on GitHub; the site picks it up after the next update (a few minutes). If it still doesn't appear, check the player's trophies are set to Anyone.`);
+  if (!p) throw Object.assign(new Error("not tracked"), { notTracked: name });
   store.set("user", p);
 }
 
@@ -314,8 +322,15 @@ document.getElementById("connectBtn").onclick = async () => {
   const name = document.getElementById("userInput").value.trim();
   errEl.hidden = true;
   if (!name) return showErr("Type a PSN username.");
-  try { await choosePlayer(name); state.mode = "live"; updateBadge(); dlg.close(); showHome(); }
-  catch (e) { showErr(e.message); }
+  if (!/^[A-Za-z0-9_-]{3,16}$/.test(name)) return showErr("PSN usernames are 3–16 letters, numbers, - or _.");
+  try { await choosePlayer(name, true); state.mode = "live"; updateBadge(); dlg.close(); showHome(); }
+  catch (e) {
+    if (!e.notTracked) return showErr(e.message);
+    errEl.hidden = false;
+    errEl.innerHTML = `<span style="color:var(--text)"><strong>${esc(name)}</strong> isn't on this site yet.</span><br>
+      <a class="reqbtn" href="${esc(requestUrl(name))}" target="_blank" rel="noopener">Request ${esc(name)} on GitHub</a><br>
+      <span class="muted" style="font-size:13px">Opens a pre-filled request. Just press Submit (needs a free GitHub account). Their trophies must be public. After about 2 minutes, press Show trophies again.</span>`;
+  }
 };
 document.getElementById("demoBtn").onclick = () => { store.del("user"); state.mode = "demo"; updateBadge(); dlg.close(); showHome(); };
 

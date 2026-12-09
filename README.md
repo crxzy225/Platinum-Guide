@@ -31,7 +31,7 @@ Sony has no official trophy API for outside apps, so the script uses the same un
 
 **Trade-offs**
 - **Data is up to 6 hours old.** For an update right away, use Actions → "Update trophies and publish site" → Run workflow.
-- **Players must be listed in `players.json`**, and their trophies must be public (PS5: Settings → Users and Accounts → Privacy → Gaming → Trophies → Anyone).
+- **Anyone can add a player**: searching an unknown username offers a "Request on GitHub" button. It opens a pre-filled issue, and the Action adds the player, fetches their trophies and replies in about 2 minutes (needs a free GitHub account). Players are stored in `players.json`, and their trophies must be public (PS5: Settings → Users and Accounts → Privacy → Gaming → Trophies → Anyone).
 - **The NPSSO expires after about 2 months.** When the Action fails with "PSN sign-in failed", get a new one and update the secret.
 - **A spare PSN account is safest** for the secret. Sony doesn't officially support this method. Many trophy sites use it and bans seem rare.
 - Free GitHub Pages needs a public repo. The saved data is only what's already public on PSN.
@@ -60,6 +60,7 @@ PSN_NPSSO=... node scripts/fetch-trophies.mjs   # optional: fetch real data loca
 | `demo-data.js` | Made-up sample games |
 | `importer.js` | Turns pasted trophy-page text into a trophy list |
 | `players.json` | PSN usernames to track |
+| `scripts/player-request.mjs` | Handles "Add player: name" issues |
 | `scripts/fetch-trophies.mjs` | Fetches trophy data from PSN (Node 20+, no packages) |
 | `.github/workflows/site.yml` | Runs the fetch every 6 hours and publishes to Pages |
 | `data/` | Saved trophy data (written by the Action) |

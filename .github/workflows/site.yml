@@ -6,11 +6,14 @@ on:
   workflow_dispatch:          # "Run workflow" button for an update right now
   push:
     branches: [main]          # any change to the app or players.json
+  issues:
+    types: [opened]           # "Add player: <name>" requests from the site
 
 permissions:
   contents: write
   pages: write
   id-token: write
+  issues: write
 
 concurrency:
   group: site
@@ -18,6 +21,8 @@ concurrency:
 
 jobs:
   build:
+    # Ignore issues that aren't player requests.
+    if: github.event_name != 'issues' || startsWith(github.event.issue.title, 'Add player:')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -28,7 +33,15 @@ jobs:
         with:
           node-version: 22
 
+      - name: Read player request
+        id: request
+        if: github.event_name == 'issues'
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: node scripts/player-request.mjs add
+
       - name: Fetch trophies from PSN
+        if: github.event_name != 'issues' || steps.request.outputs.ok == 'true'
         env:
           PSN_NPSSO: ${{ secrets.PSN_NPSSO }}
         run: |
@@ -36,12 +49,19 @@ jobs:
             echo "::warning::No PSN_NPSSO secret yet, so the site is published with demo data only. See README step 3."
             exit 0
           fi
-          node scripts/fetch-trophies.mjs
+          node scripts/fetch-trophies.mjs || [ "${{ github.event_name }}" = "issues" ]
+
+      - name: Check request result
+        id: result
+        if: steps.request.outputs.ok == 'true'
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: node scripts/player-request.mjs finish
 
       # Keeping the data in the repo means the next run only re-reads games that changed.
       - name: Save data to the repo
         run: |
-          mkdir -p data && git add data
+          mkdir -p data && git add data players.json
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git config user.name "trophy-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -54,3 +74,13 @@ jobs:
           path: .
       - id: deploy
         uses: actions/deploy-pages@v5
+
+      - name: Reply to the request
+        if: always() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLY: ${{ steps.result.outputs.reply || steps.request.outputs.reply || 'Something went wrong while adding this player. Please try again later.' }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$REPLY"
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY"

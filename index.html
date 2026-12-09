@@ -13,7 +13,7 @@
     <button class="brand" id="homeBtn" type="button">🏆 Platinum Planner</button>
     <div class="topbar-right">
       <span id="modeBadge" class="badge"></span>
-      <button id="settingsBtn" class="ghost" type="button">Player</button>
+      <button id="settingsBtn" class="ghost" type="button">🔍 Find player</button>
     </div>
   </header>
 
@@ -21,12 +21,12 @@
 
   <dialog id="settings">
     <form method="dialog" id="settingsForm">
-      <h2>Choose a player</h2>
+      <h2>Find a player</h2>
       <div id="playerList" class="row" style="margin:0 0 6px"></div>
       <label>PSN username
         <input id="userInput" autocomplete="off" spellcheck="false" placeholder="Online ID" maxlength="16" />
       </label>
-      <p class="muted" style="font-size:14px">Players are listed in <code>players.json</code> in the GitHub repo, and their trophies must be public (PS5: Settings → Users and Accounts → Privacy → Gaming → Trophies → Anyone). Data updates every 6 hours.</p>
+      <p class="muted" style="font-size:14px">Search any PSN username. New players can be requested in one tap. Their trophies must be public (PS5: Settings → Users and Accounts → Privacy → Gaming → Trophies → Anyone). Trophies update every 6 hours.</p>
       <p id="settingsError" class="error" hidden></p>
       <div class="row">
         <button id="connectBtn" type="button" class="primary">Show trophies</button>

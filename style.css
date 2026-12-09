@@ -84,3 +84,4 @@ dialog label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; 
 textarea { font: inherit; font-size: 16px; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
 .preview { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
 input { font-size: 16px; }
+.reqbtn { display: inline-block; margin: 8px 0 4px; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
