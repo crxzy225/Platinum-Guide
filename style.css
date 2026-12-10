@@ -100,3 +100,11 @@ textarea.note { width: 100%; margin-top: 8px; font-size: 15px; }
 .trophy.flash { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(232,194,74,.35); }
 .recent { display: flex; flex-wrap: wrap; gap: 6px; }
 .recent::before { content: "Recent:"; color: var(--muted); font-size: 13px; align-self: center; }
+/* Trophy progress (PS5) */
+.tprog { margin-top: 8px; max-width: 420px; }
+.tprog-bar { position: relative; height: 10px; border-radius: 99px; background: var(--panel2); overflow: hidden; }
+.tprog-bar > span { display: block; height: 100%; border-radius: 99px; }
+.tprog-bar > i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(14,17,22,.85); }
+.tprog-label { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.pb-75 { background: var(--easy); } .pb-50 { background: var(--mid); } .pb-25 { background: var(--hard); } .pb-0 { background: var(--ultra); }
+.pb-75-text { color: var(--easy); } .pb-50-text { color: var(--mid); } .pb-25-text { color: var(--hard); } .pb-0-text { color: var(--ultra); }

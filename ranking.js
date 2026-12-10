@@ -42,6 +42,8 @@ export function sortTrophies(trophies, mode, notes = {}) {
       const when = (t) => (t.earned && t.earnedDateTime ? Date.parse(t.earnedDateTime) : 0);
       return list.sort((a, b) => when(b) - when(a) || ease(b) - ease(a));
     }
+    case "nearly":
+      return list.sort((a, b) => (progressOf(b)?.pct ?? -1) - (progressOf(a)?.pct ?? -1) || ease(b) - ease(a));
     case "type": return list.sort((a, b) => TYPE_ORDER[a.trophyType] - TYPE_ORDER[b.trophyType] || ease(b) - ease(a));
     default: return list.sort(byId);
   }
@@ -57,3 +59,21 @@ export function outlookLabel(platRate) {
   if (platRate >= 3) return { label: "Hard", cls: "r-hard" };
   return { label: "Very hard", cls: "r-ultra" };
 }
+
+/** Progress towards an unearned trophy (PS5 games only), or null. */
+export function progressOf(t) {
+  const target = Number(t.trophyProgressTargetValue);
+  if (t.earned || !target) return null;
+  const cur = Math.min(Number(t.progress) || 0, target);
+  const pct = Number.isFinite(Number(t.progressRate)) ? Math.round(Number(t.progressRate)) : Math.round((cur / target) * 100);
+  return { cur, target, pct: Math.max(0, Math.min(100, pct)) };
+}
+
+// Bands for progress bars and the "Nearly done" sort.
+export const PROGRESS_BANDS = [
+  { id: "p75", min: 75, label: "Almost there", hint: "75% or more done", cls: "pb-75" },
+  { id: "p50", min: 50, label: "Over halfway", hint: "50–74% done", cls: "pb-50" },
+  { id: "p25", min: 25, label: "Making progress", hint: "25–49% done", cls: "pb-25" },
+  { id: "p0", min: 0, label: "Just started", hint: "under 25% done", cls: "pb-0" },
+];
+export const bandFor = (pct) => PROGRESS_BANDS.find((b) => pct >= b.min);

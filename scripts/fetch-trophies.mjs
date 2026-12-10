@@ -53,7 +53,7 @@ const readJson = async (p, d) => { try { return JSON.parse(await readFile(p, "ut
 async function writeJson(p, v) { await mkdir(dirname(p), { recursive: true }); await writeFile(p, JSON.stringify(v) + "\n"); }
 async function ageDays(p) { try { return (Date.now() - (await stat(p)).mtimeMs) / 864e5; } catch { return Infinity; } }
 
-const KEEP = ["trophyId", "trophyType", "trophyName", "trophyDetail", "trophyIconUrl", "trophyHidden", "trophyGroupId", "earned", "earnedDateTime", "trophyEarnedRate", "trophyRare"];
+const KEEP = ["trophyId", "trophyType", "trophyName", "trophyDetail", "trophyIconUrl", "trophyHidden", "trophyGroupId", "earned", "earnedDateTime", "trophyEarnedRate", "trophyRare", "progress", "progressRate", "progressedDateTime", "trophyProgressTargetValue"];
 const pick = (o) => Object.fromEntries(KEEP.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
 async function fetchPlayer(onlineId) {

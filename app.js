@@ -1,6 +1,6 @@
 import { DEMO_TITLES, DEMO_TROPHIES } from "./demo-data.js";
 import { parseTrophyText } from "./importer.js";
-import { TIERS, POINTS, earnedRate, easeScore, tierFor, sortTrophies, outlookLabel } from "./ranking.js";
+import { TIERS, POINTS, PROGRESS_BANDS, earnedRate, easeScore, tierFor, sortTrophies, outlookLabel, progressOf, bandFor } from "./ranking.js";
 
 // ---------- storage ----------
 const store = {
@@ -317,6 +317,14 @@ function renderGame() {
       if (!items.length) return "";
       return `<section class="tier"><h3 class="${tier.cls}">${tier.label} <span class="n">${items.length} · ${tier.hint}</span></h3>${items.map((t) => trophyCard(t, notes)).join("")}</section>`;
     }).join("");
+  } else if (v.sort === "nearly") {
+    const tracked = list.filter((t) => progressOf(t));
+    const other = list.filter((t) => !progressOf(t));
+    body = PROGRESS_BANDS.map((b) => {
+      const items = tracked.filter((t) => bandFor(progressOf(t).pct).id === b.id);
+      if (!items.length) return "";
+      return `<section class="tier"><h3 class="${b.cls}-text">${b.label} <span class="n">${items.length} · ${b.hint}</span></h3>${items.map((t) => trophyCard(t, notes)).join("")}</section>`;
+    }).join("") + (other.length ? `<section class="tier"><h3 class="muted">No progress tracked <span class="n">${other.length} · ${tracked.length ? "earned, or no counter in this game" : "progress is only tracked in PS5 games"}</span></h3>${other.map((t) => trophyCard(t, notes)).join("")}</section>` : "");
   } else body = list.map((t) => trophyCard(t, notes)).join("");
 
   app.innerHTML = `
@@ -373,6 +381,7 @@ function renderGame() {
         <select id="sortSel">
           <option value="easiest">Easiest first</option>
           <option value="hardest">Hardest first</option>
+          <option value="nearly">Nearly done (progress)</option>
           <option value="recent">Recently earned</option>
           <option value="type">By trophy type</option>
           <option value="default">Game order</option>
@@ -398,6 +407,16 @@ function renderGame() {
 
 const isHidden = (t) => t.trophyHidden && !t.earned;
 
+function progressBar(t) {
+  const pr = progressOf(t);
+  if (!pr) return "";
+  const band = bandFor(pr.pct);
+  return `<div class="tprog" title="${band.label}">
+    <div class="tprog-bar"><span class="${band.cls}" style="width:${pr.pct}%"></span><i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i></div>
+    <div class="tprog-label"><strong>${pr.cur.toLocaleString()} / ${pr.target.toLocaleString()}</strong> · ${pr.pct}% · <span class="${band.cls}-text">${band.label}</span></div>
+  </div>`;
+}
+
 function trophyCard(t, notes) {
   const n = notes[t.trophyId] || {};
   const rate = earnedRate(t);
@@ -419,6 +438,7 @@ function trophyCard(t, notes) {
       </div>
       ${masked ? "" : `<div class="tdetail">${esc(t.trophyDetail)}</div>
       <div class="guides">${guideLinks(state.title.trophyTitleName, t.trophyName).map(([name, u]) => `<a href="${u}" target="_blank" rel="noopener">${name}</a>`).join("")}</div>`}
+      ${progressBar(t)}
       ${n.note || state.editing === t.trophyId ? `<textarea class="note" data-act="notetext" rows="2" placeholder="Your note, e.g. do this in chapter 3">${esc(n.note || "")}</textarea>` : ""}
     </div>
     <div class="side">

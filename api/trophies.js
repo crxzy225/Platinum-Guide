@@ -2,7 +2,7 @@
 // -> { trophies: [...] }: the game's trophy list merged with what the player earned
 import { TROPHY_BASE, ACCOUNT_ID, NP_ID, psnGet, json, privateOr, langOf } from "../lib/psn.js";
 
-const KEEP = ["trophyId", "trophyType", "trophyName", "trophyDetail", "trophyIconUrl", "trophyHidden", "trophyGroupId", "earned", "earnedDateTime", "trophyEarnedRate", "trophyRare"];
+const KEEP = ["trophyId", "trophyType", "trophyName", "trophyDetail", "trophyIconUrl", "trophyHidden", "trophyGroupId", "earned", "earnedDateTime", "trophyEarnedRate", "trophyRare", "progress", "progressRate", "progressedDateTime", "trophyProgressTargetValue"];
 const pick = (o) => Object.fromEntries(KEEP.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
 export async function GET(req) {
