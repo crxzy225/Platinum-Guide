@@ -1,86 +1,32 @@
-name: Update trophies and publish site
+name: Publish GitHub Pages copy
 
+# The main site runs on Vercel (live search needs its api/ functions).
+# This keeps a static copy on GitHub Pages that links to it and offers the sample games.
 on:
-  schedule:
-    - cron: "17 */6 * * *"   # every 6 hours
-  workflow_dispatch:          # "Run workflow" button for an update right now
   push:
-    branches: [main]          # any change to the app or players.json
-  issues:
-    types: [opened]           # "Add player: <name>" requests from the site
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
-  issues: write
 
 concurrency:
   group: site
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  build:
-    # Ignore issues that aren't player requests.
-    if: github.event_name != 'issues' || startsWith(github.event.issue.title, 'Add player:')
+  deploy:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-
-      - name: Read player request
-        id: request
-        if: github.event_name == 'issues'
-        env:
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-        run: node scripts/player-request.mjs add
-
-      - name: Fetch trophies from PSN
-        if: github.event_name != 'issues' || steps.request.outputs.ok == 'true'
-        env:
-          PSN_NPSSO: ${{ secrets.PSN_NPSSO }}
-        run: |
-          if [ -z "$PSN_NPSSO" ]; then
-            echo "::warning::No PSN_NPSSO secret yet, so the site is published with demo data only. See README step 3."
-            exit 0
-          fi
-          node scripts/fetch-trophies.mjs || [ "${{ github.event_name }}" = "issues" ]
-
-      - name: Check request result
-        id: result
-        if: steps.request.outputs.ok == 'true'
-        env:
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-        run: node scripts/player-request.mjs finish
-
-      # Keeping the data in the repo means the next run only re-reads games that changed.
-      - name: Save data to the repo
-        run: |
-          mkdir -p data && git add data players.json
-          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git config user.name "trophy-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update trophy data"
-          git push
-
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with:
           path: .
       - id: deploy
         uses: actions/deploy-pages@v5
-
-      - name: Reply to the request
-        if: always() && github.event_name == 'issues'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPLY: ${{ steps.result.outputs.reply || steps.request.outputs.reply || 'Something went wrong while adding this player. Please try again later.' }}
-          ISSUE: ${{ github.event.issue.number }}
-        run: |
-          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$REPLY"
-          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY"

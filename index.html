@@ -2,60 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Platinum Planner</title>
-  <meta name="claude:search" content="A dark-themed trophy tracker for PlayStation games that sorts the trophies a player still needs from easiest to hardest, grouped into quick wins, steady progress, challenging and ultra rare. Players pin a focus list, rate difficulty, tag missables and open guide searches for each trophy. It reads saved public trophy lists for chosen PSN usernames and shows sample games until one is set up." />
+  <meta name="description" content="Look up any PlayStation player's trophies, sorted from easiest to hardest, with guides, progress and a plan to the platinum." />
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Platinum" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏆</text></svg>" />
 </head>
 <body>
   <header class="topbar">
-    <button class="brand" id="homeBtn" type="button">🏆 Platinum Planner</button>
-    <div class="topbar-right">
-      <span id="modeBadge" class="badge"></span>
-      <button id="settingsBtn" class="ghost" type="button">🔍 Find player</button>
-    </div>
+    <a class="brand" href="./" id="brand" aria-label="Platinum Planner home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4h14v3h4v4a6 6 0 0 1-6 6h-.4A6 6 0 0 1 17 20.6V24h4v4H11v-4h4v-3.4A6 6 0 0 1 11.4 17H11a6 6 0 0 1-6-6V7h4V4Zm0 6H8v1a3 3 0 0 0 1 2.2V10Zm14 0v3.2A3 3 0 0 0 24 11v-1h-1Z" fill="currentColor"/></svg>
+      <span>Platinum Planner</span>
+    </a>
+    <form class="topsearch" id="topSearch" role="search" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 4 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4Zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z" fill="currentColor"/></svg>
+      <input id="topName" name="player" placeholder="Search a PSN username" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="PSN username" />
+    </form>
   </header>
 
-  <main id="app"></main>
-
-  <dialog id="settings">
-    <form method="dialog" id="settingsForm">
-      <h2>Find a player</h2>
-      <div id="playerList" class="row" style="margin:0 0 6px"></div>
-      <label>PSN username
-        <input id="userInput" autocomplete="off" spellcheck="false" placeholder="Online ID" maxlength="16" />
-      </label>
-      <p class="muted" style="font-size:14px">Search any PSN username. New players can be requested in one tap. Their trophies must be public (PS5: Settings → Users and Accounts → Privacy → Gaming → Trophies → Anyone). Trophies update every 6 hours.</p>
-      <p id="settingsError" class="error" hidden></p>
-      <div class="row">
-        <button id="connectBtn" type="button" class="primary">Show trophies</button>
-        <button id="demoBtn" type="button">Use demo data</button>
-        <button value="close" class="ghost">Close</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="importDlg">
-    <form method="dialog">
-      <h2>Add a game</h2>
-      <ol class="steps">
-        <li>On your phone, open your profile on a trophy site such as <a href="https://psnprofiles.com" target="_blank" rel="noopener">PSNProfiles</a> (search your PSN name) and open the game.</li>
-        <li>Select all the text on the page, copy it, and paste it below. The rarity % next to each trophy is what the sort uses.</li>
-      </ol>
-      <label>Game name
-        <input id="impName" placeholder="e.g. Astro Bot" />
-      </label>
-      <label>Paste the trophy list
-        <textarea id="impText" rows="7" placeholder="Trophy name&#10;What to do&#10;12.3%&#10;…"></textarea>
-      </label>
-      <div id="impPreview"></div>
-      <div class="row">
-        <button id="impSave" type="button" class="primary" disabled>Save game</button>
-        <button value="close" class="ghost">Cancel</button>
-      </div>
-    </form>
-  </dialog>
+  <main id="app" aria-live="polite"></main>
+  <div id="print" aria-hidden="true"></div>
+  <div id="toast" role="status" hidden></div>
 
   <script type="module" src="app.js"></script>
 </body>
