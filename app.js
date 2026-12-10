@@ -93,6 +93,51 @@ const ICONS = {
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const img = (src, cls = "ph", fallback = "game") => src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" />` : `<span class="${cls}" style="display:grid;place-items:center;color:var(--muted)">${icon(fallback)}</span>`;
 
+// ---------------------------------------------------------------------------
+// Motion: only when a view first appears or right after the thing you touched.
+// Everything here is skipped for people who ask for reduced motion.
+// ---------------------------------------------------------------------------
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const cnt = (v, text, from) => `<span class="cnt" data-v="${v}"${from != null ? ` data-from="${from}"` : ""}>${text}</span>`;
+function countUp(root = app) {
+  if (calm.matches) return;
+  root.querySelectorAll(".cnt").forEach((el) => {
+    const box = el.getBoundingClientRect();
+    if (box.top > innerHeight || box.bottom < 0) return;
+    const to = parseFloat(el.dataset.v), from = el.dataset.from != null ? parseFloat(el.dataset.from) : 0;
+    const final = el.textContent, dec = (final.split(".")[1] || "").length;
+    if (!Number.isFinite(to)) return;
+    const t0 = performance.now(), dur = 900;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur), k = 1 - Math.pow(1 - p, 3);
+      el.textContent = p < 1 ? (from + (to - from) * k).toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec }) : final;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+let enterTimer;
+function stagger(root = app) {
+  root.querySelectorAll(".trow, .grow-row, .fame > *, .notes li, .specimen .row").forEach((el, i) => el.style.setProperty("--i", Math.min(i, 14)));
+}
+function enter() {
+  stagger();
+  app.setAttribute("data-enter", "");
+  clearTimeout(enterTimer);
+  enterTimer = setTimeout(() => app.removeAttribute("data-enter"), 2200);
+  countUp();
+}
+// Remember what was just pressed so it can be found again after a re-render.
+function pressKey(el) {
+  if (!el || !app.contains(el)) return null;
+  if (el.id) return "#" + el.id;
+  for (const a of ["view", "type", "sort"]) if (el.dataset[a]) return `[data-${a}="${el.dataset[a]}"]`;
+  const row = el.closest(".trophy");
+  if (row && el.dataset.act) return `.trophy[data-id="${row.dataset.id}"] [data-act="${el.dataset.act}"]`;
+  return null;
+}
+app.addEventListener("click", (e) => { state.pressed = pressKey(e.target.closest("button, select")); }, true);
+
 let toastTimer;
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -134,7 +179,7 @@ function oneIn(r) {
   if (r >= 50) return `${Math.round(r / 10)} in 10 players`;
   return `1 in ${fmt(Math.round(100 / r))} players`;
 }
-const popStrip = (r) => { const on = r > 0 ? Math.max(1, Math.round(r / 5)) : 0; return `<div class="pop" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => `<i${i < on ? ' class="on"' : ""}></i>`).join("")}</div>`; };
+const popStrip = (r) => { const on = r > 0 ? Math.max(1, Math.round(r / 5)) : 0; return `<div class="pop" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => `<i${i < on ? ` class="on" style="--t:${i}"` : ""}></i>`).join("")}</div>`; };
 const roadmapUrl = (game) => `https://www.google.com/search?q=${encodeURIComponent(`${game} trophy guide roadmap`)}`;
 
 // ---------------------------------------------------------------------------
@@ -194,7 +239,7 @@ function showLanding(prefill = "", error = "") {
       </div>
       <figure class="specimen" aria-label="Example from a sample game: trophies listed easiest first">
         <div class="cap"><span>Specimen</span><span>${esc(demoGame.trophyTitleName)}</span></div>
-        ${rows.map((t) => { const r = earnedRate(t); return `<div class="row ${r < 5 ? "ultra" : ""}"><div class="num">${rateNum(r)}<small>%</small></div><div><b>${esc(t.trophyName)}</b><span>${oneIn(r)} · ${t.trophyType}</span></div></div>`; }).join("")}
+        ${rows.map((t) => { const r = earnedRate(t); return `<div class="row ${r < 5 ? "ultra" : ""}"><div class="num">${cnt(r, rateNum(r), 100)}<small>%</small></div><div><b>${esc(t.trophyName)}</b><span>${oneIn(r)} · ${t.trophyType}</span></div></div>`; }).join("")}
         <span class="annot a1" aria-hidden="true">The big number is the share of players who have it</span>
         <span class="annot a2" aria-hidden="true">Red means ultra rare: under 5%</span>
       </figure>
@@ -205,6 +250,7 @@ function showLanding(prefill = "", error = "") {
       </ol>
       <div class="demo-line"><a class="btn" href="?demo=1" id="tryDemo">Try it with sample games</a><span class="muted">Two made-up games. Nothing to sign in to.</span></div>
     </section>`;
+  enter();
   const f = document.getElementById("landSearch");
   if (f) {
     const input = document.getElementById("landName"), err = document.getElementById("landErr");
@@ -269,7 +315,7 @@ async function showPlayer() {
       ${isDemo() ? "" : `<div class="tools"><button class="icon-btn" id="shareProfile" title="Copy link to this profile" aria-label="Copy link to this profile">${icon("link")}</button></div>`}
     </section>
     ${total ? `<div class="metal-strip" aria-hidden="true">${metals.map(([k]) => e[k] ? `<span style="width:${(e[k] / total) * 100}%;background:var(--${k})"></span>` : "").join("")}</div>
-      <div class="metal-key" aria-label="Trophies earned">${metals.map(([k, l]) => `<span><i class="dot ${k}"></i><b>${fmt(e[k])}</b> ${l}</span>`).join("")}</div>` : ""}
+      <div class="metal-key" aria-label="Trophies earned">${metals.map(([k, l]) => `<span><i class="dot ${k}"></i><b>${cnt(e[k], fmt(e[k]))}</b> ${l}</span>`).join("")}</div>` : ""}
 
     <div class="kicker"><h2>Hall of fame</h2><p>The rarest trophies from the 12 most recent games</p></div>
     <div class="fame" id="rarest">${'<div class="skel-cell"><div class="skel" style="height:40px;width:50%"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:60%"></div></div>'.repeat(4)}</div>
@@ -302,7 +348,7 @@ async function showPlayer() {
       const left = trophiesLeft(t), done = isDone(t), pe = platEarned(t);
       const close = hasPlat(t) && !done && left != null && left > 0 && left <= 3;
       return `<a class="grow-row game" href="#${esc(t.npCommunicationId)}" data-id="${esc(t.npCommunicationId)}">
-        <div class="left ${pe ? "plat" : ""}"><b>${pe ? "Plat" : `${t.progress}<small>%</small>`}</b></div>
+        <div class="left ${pe ? "plat" : ""}"><b>${pe ? "Plat" : `${cnt(t.progress, t.progress)}<small>%</small>`}</b></div>
         ${img(t.trophyTitleIconUrl)}
         <div>
           <div class="name">${esc(t.trophyTitleName)}</div>
@@ -317,6 +363,7 @@ async function showPlayer() {
     if (more) more.onclick = () => { v.gameLimit = (v.gameLimit || 60) + 120; draw(); };
   };
   draw();
+  enter();
 
   document.querySelectorAll("[data-sort]").forEach((b) => b.onclick = () => {
     v.homeSort = b.dataset.sort; document.querySelectorAll("[data-sort]").forEach((x) => x.setAttribute("aria-pressed", x === b)); draw();
@@ -349,9 +396,10 @@ async function loadRarest() {
   el.innerHTML = list.length ? list.map((t, i) => `
     <div class="rare" title="${esc(t.detail || "")}">
       ${i === 0 ? `<span class="label">Rarest of all</span>` : ""}
-      <div class="pct">${rateNum(parseFloat(t.rate))}<small>%</small></div>
+      <div class="pct">${cnt(parseFloat(t.rate), rateNum(parseFloat(t.rate)), 100)}<small>%</small></div>
       <div><div class="n">${esc(t.name)}</div><div class="g"><i class="dot ${esc(t.type)}"></i>${esc(t.game)}</div></div>
     </div>`).join("") : `<p class="empty">No earned trophies to show yet.</p>`;
+  stagger(el); countUp(el);
 }
 
 // ---------------------------------------------------------------------------
@@ -371,6 +419,7 @@ async function showGame(title) {
   Object.assign(v, { q: "", pinnedOnly: false, friendOnly: false });
   const ids = new Set(state.trophies.map((t) => t.trophyGroupId || "default"));
   v.group = ids.size > 1 ? "default" : "all";
+  state.entering = true;
   renderGame();
 }
 
@@ -427,8 +476,8 @@ function renderGame() {
       ${title.trophyTitleIconUrl ? `<img class="pic" src="${esc(title.trophyTitleIconUrl)}" alt="" />` : `<span class="pic">${icon("game")}</span>`}
       <div><h1>${esc(title.trophyTitleName)}</h1></div>
       <div class="scoreboard">
-        <span><b>${earned}/${rest.length}</b>trophies</span>
-        <span><b>${fmt(ptsGot)}</b>of ${fmt(ptsAll)} points</span>
+        <span><b>${cnt(earned, earned)}/${rest.length}</b>trophies</span>
+        <span><b>${cnt(ptsGot, fmt(ptsGot))}</b>of ${fmt(ptsAll)} points</span>
         <span class="types"><span title="Gold"><i class="dot gold"></i>${typeCount("gold")}</span><span title="Silver"><i class="dot silver"></i>${typeCount("silver")}</span><span title="Bronze"><i class="dot bronze"></i>${typeCount("bronze")}</span></span>
         <div class="bar ${pct === 100 ? "done" : ""}" role="progressbar" aria-label="Trophies earned" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
       </div>
@@ -480,9 +529,16 @@ function renderGame() {
       </div>
     </div>`;
   bindGame();
+  if (state.entering) { state.entering = false; enter(); }
+  else { app.removeAttribute("data-enter"); stagger(); }
+  if (state.pressed) {
+    const el = app.querySelector(state.pressed);
+    state.pressed = null;
+    if (el) { el.classList.add("just"); if (el.tagName !== "INPUT") el.focus({ preventScroll: true }); }
+  }
   if (state.highlight != null) {
     const el = document.querySelector(`.trophy[data-id="${state.highlight}"]`);
-    if (el) { el.classList.add("flash"); el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }
+    if (el) { el.classList.add("flash"); el.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "center" }); }
     state.highlight = null;
   }
   if (state.cmpOpen && !cmp) document.getElementById("cmpName")?.focus();
@@ -502,7 +558,7 @@ function trophyCard(t, notes) {
   const when = t.earned && t.earnedDateTime ? new Date(t.earnedDateTime).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   return `
   <article class="trow trophy ${tier.id === "ultra" ? "ultra" : ""} ${t.earned ? "earned" : ""} ${n.pinned ? "pinned" : ""}" data-id="${t.trophyId}">
-    <div class="rate"><b>${rateNum(rate)}<small>%</small></b>${popStrip(rate)}<span>${oneIn(rate)}</span></div>
+    <div class="rate"><b>${cnt(rate, rateNum(rate), 100)}<small>%</small></b>${popStrip(rate)}<span>${oneIn(rate)}</span></div>
     <div class="ticon ${t.trophyType}" title="${t.trophyType}">${hide ? icon("hidden") : t.trophyIconUrl ? `<img src="${esc(t.trophyIconUrl)}" alt="" loading="lazy" decoding="async" />` : `<i class="dot ${t.trophyType}"></i>`}</div>
     <div class="tmain">
       ${hide ? `<button class="reveal" data-act="reveal">Hidden trophy · tap to reveal</button>` : `<div class="tname">${esc(t.trophyName)}</div>`}

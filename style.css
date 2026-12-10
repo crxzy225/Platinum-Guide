@@ -84,10 +84,15 @@ select.field option { background: var(--paper); color: var(--ink); }
 .tabs button {
   border: 0; background: none; padding: 8px 0 6px; cursor: pointer; color: var(--muted);
   font-weight: 700; font-stretch: 75%; font-size: 18px; text-transform: uppercase; letter-spacing: .02em;
-  border-bottom: 4px solid transparent; min-height: 44px;
+  min-height: 44px; position: relative; padding-bottom: 10px;
+}
+.tabs button::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--red);
+  transform: scaleX(0); transform-origin: left; transition: transform .28s cubic-bezier(.2, .8, .2, 1);
 }
 .tabs button:hover { color: var(--ink); }
-.tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--red); }
+.tabs button[aria-pressed="true"] { color: var(--ink); }
+.tabs button[aria-pressed="true"]::after { transform: scaleX(1); }
 
 /* Ticks: filters look like boxes on a paper form */
 .ticks { display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: center; }
@@ -151,7 +156,7 @@ select.field option { background: var(--paper); color: var(--ink); }
 .specimen .num { font-weight: 900; font-stretch: var(--cond); font-size: 44px; line-height: .9; text-align: right; }
 .specimen .num small { font-size: 18px; }
 .specimen .row b { display: block; font-weight: 700; }
-.specimen .row span { color: var(--muted); font-size: 13px; }
+.specimen .row b + span { color: var(--muted); font-size: 13px; }
 .specimen .row.ultra .num { color: var(--red); }
 .annot {
   position: absolute; font-size: 13px; line-height: 1.25; max-width: 15ch; color: var(--red); font-weight: 600;
@@ -280,13 +285,13 @@ select.field option { background: var(--paper); color: var(--ink); }
 
 /* Trophy rows */
 .trow {
-  position: relative; display: grid; grid-template-columns: 96px 48px minmax(0, 1fr) auto; gap: 6px 18px;
+  position: relative; isolation: isolate; display: grid; grid-template-columns: 96px 48px minmax(0, 1fr) auto; gap: 6px 18px;
   padding: 16px 0 18px; border-bottom: 1px solid var(--hair); align-items: start;
 }
 .trow .rate { text-align: right; }
 .trow .rate b { display: block; font-weight: 900; font-stretch: var(--cond); font-size: 48px; line-height: .85; }
 .trow .rate b small { font-size: 18px; }
-.trow .rate span { display: block; font-size: 11px; color: var(--muted); margin-top: 6px; letter-spacing: .02em; line-height: 1.2; }
+.trow .rate > span { display: block; font-size: 11px; color: var(--muted); margin-top: 6px; letter-spacing: .02em; line-height: 1.2; }
 .trow.ultra .rate b { color: var(--red); }
 .pop { display: grid; grid-template-columns: repeat(20, 1fr); gap: 1.5px; margin: 8px 0 0 auto; width: 76px; height: 8px; }
 .pop i { background: var(--paper-3); }
@@ -325,8 +330,6 @@ select.field option { background: var(--paper); color: var(--ink); }
 .trow.earned .tname { text-decoration: line-through; text-decoration-color: var(--red); text-decoration-thickness: 2px; }
 .trow.earned .rate b, .trow.earned .ticon { opacity: .55; }
 .trow.pinned::before { content: ""; position: absolute; left: -14px; top: 16px; bottom: 18px; width: 4px; background: var(--red); }
-.trow.flash { animation: flash 1.6s ease-out; }
-@keyframes flash { 0%, 30% { background: color-mix(in srgb, var(--red) 18%, transparent); } 100% { background: transparent; } }
 
 /* "GOT IT" rubber stamp on earned trophies */
 .stamp {
@@ -370,8 +373,107 @@ textarea.note {
   box-shadow: 5px 5px 0 var(--red);
 }
 
+
+/* ==========================================================================
+   Motion. Ink going down on paper: lines draw, numbers tick, stamps land.
+   It plays when a page first appears, or on the control you just pressed.
+   ========================================================================== */
+.cnt { font-variant-numeric: tabular-nums; }
+:root { --out: cubic-bezier(.2, .8, .2, 1); --snap: cubic-bezier(.3, 1.5, .5, 1); }
+
+/* Headlines are set line by line, rising out of a mask */
+#app[data-enter] .home h1 span,
+#app[data-enter] .masthead h1 { animation: setline .7s var(--out) both; }
+#app[data-enter] .home h1 span:nth-child(2) { animation-delay: .07s; }
+#app[data-enter] .home h1 span:nth-child(3) { animation-delay: .14s; }
+#app[data-enter] .home h1 span:nth-child(4) { animation-delay: .21s; }
+@keyframes setline { from { clip-path: inset(0 0 100% 0); transform: translateY(.35em); } to { clip-path: inset(-10% -10% -10% -10%); transform: none; } }
+#app[data-enter] .home .lead, #app[data-enter] .home form, #app[data-enter] .privacy,
+#app[data-enter] .masthead .sub { animation: rise .6s .3s var(--out) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+/* The specimen sheet is dropped on the desk, then annotated */
+#app[data-enter] .specimen { animation: drop .8s .25s var(--snap) both; }
+@keyframes drop {
+  from { opacity: 0; transform: translate(10px, -28px) rotate(-4deg); box-shadow: 0 0 0 var(--ink); }
+  to { opacity: 1; transform: rotate(1.4deg); box-shadow: 10px 10px 0 var(--ink); }
+}
+#app[data-enter] .annot { animation: rise .5s 1s var(--out) both; }
+#app[data-enter] .annot::before { animation: draw .4s 1.25s var(--out) both; }
+#app[data-enter] .annot.a1::before { transform-origin: right; }
+#app[data-enter] .annot.a2::before { transform-origin: left; animation-name: draw-tilt; }
+@keyframes draw { from { transform: scaleX(0); } }
+@keyframes draw-tilt { from { transform: rotate(-30deg) scaleX(0); } }
+
+/* Rows are written in one after another */
+#app[data-enter] :is(.trow, .grow-row, .fame > *, .notes li, .specimen .row) {
+  animation: write .45s calc(.15s + var(--i, 0) * 40ms) var(--out) both;
+}
+@keyframes write { from { opacity: 0; transform: translateX(-10px); } }
+
+/* Rules, bars and rails draw from the left */
+#app[data-enter] :is(.rail span, .scoreboard .bar span, .tprog-bar > span, .metal-strip span) {
+  animation: fill 1s calc(.3s + var(--i, 0) * 40ms) var(--out) both;
+}
+@keyframes fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+#app[data-enter] .masthead { animation: rule .9s var(--out) both; }
+@keyframes rule { from { border-bottom-color: transparent; } }
+
+/* Population ticks fill one by one, like a tally */
+#app[data-enter] .pop i.on { animation: tally .2s calc(.35s + var(--i, 0) * 40ms + var(--t, 0) * 22ms) both; }
+@keyframes tally { from { background: var(--paper-3); } }
+
+/* GOT IT: the stamp comes down hard, then settles */
+#app[data-enter] .stamp { animation: stamp .42s calc(.6s + var(--i, 0) * 60ms) var(--snap) both; }
+@keyframes stamp {
+  0% { opacity: 0; transform: rotate(-14deg) scale(1.9); }
+  60% { opacity: .9; transform: rotate(-6deg) scale(.94); }
+  100% { opacity: .85; transform: rotate(-7deg) scale(1); }
+}
+
+/* Plan column slides in from its rule */
+#app[data-enter] .plan > * { animation: rise .5s calc(.35s + var(--n, 0) * 90ms) var(--out) both; }
+.plan > :nth-child(2) { --n: 1; } .plan > :nth-child(3) { --n: 2; }
+#app[data-enter] .plan .verdict { animation: slam .45s .7s var(--snap) both; transform-origin: left bottom; }
+@keyframes slam { 0% { opacity: 0; transform: scale(1.6); } 60% { opacity: 1; transform: scale(.96); } 100% { transform: none; } }
+
+/* Feedback on whatever was just pressed */
+.tabs button.just::after { animation: draw .3s var(--out); }
+.tick.just::before { animation: tick .26s var(--snap); }
+@keyframes tick { 0% { transform: scale(.55); } 100% { transform: scale(1); } }
+.icon-btn.just { animation: press .3s var(--snap); }
+@keyframes press { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
+.trow:has([data-act="pin"].just)::before { animation: bar .35s var(--out); transform-origin: top; }
+@keyframes bar { from { transform: scaleY(0); } }
+.trow:has([data-act="missable"].just) .tag-miss { animation: stamp-small .35s var(--snap); }
+@keyframes stamp-small { from { transform: scale(1.8) rotate(-8deg); opacity: 0; } }
+.trow:has([data-act="note"].just) textarea.note { animation: rise .3s var(--out); }
+#pickBtn.just svg { animation: roll .5s var(--out); }
+@keyframes roll { from { transform: rotate(-300deg) scale(.6); } }
+.reveal:hover { transition: border-color .15s, color .15s; }
+
+/* Pick one: a red marker sweeps across the chosen row */
+.trow.flash { animation: none; }
+.trow.flash::after {
+  content: ""; position: absolute; inset: 0 -12px; pointer-events: none; z-index: -1;
+  background: color-mix(in srgb, var(--red) 22%, transparent);
+  animation: marker 1.8s var(--out) both;
+}
+@keyframes marker {
+  0% { clip-path: inset(0 100% 0 0); } 25% { clip-path: inset(0 0 0 0); opacity: 1; }
+  70% { opacity: 1; } 100% { clip-path: inset(0); opacity: 0; }
+}
+
+/* Small things */
+.grow-row { transition: background .15s, box-shadow .15s; }
+.grow-row .left b { display: inline-block; transition: transform .2s var(--out); }
+.grow-row:hover .left b { transform: translateX(-4px); }
+#toast:not([hidden]) { animation: toast .35s var(--snap); }
+@keyframes toast { from { opacity: 0; transform: translateY(16px) rotate(2deg); } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .trow.flash { outline: 3px solid var(--red); outline-offset: 4px; }
 }
 
 /* ---------- responsive --------------------------------------------------------------- */
