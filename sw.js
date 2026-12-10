@@ -1,5 +1,5 @@
 // Keeps the app shell available offline. Trophy data always comes from the network.
-const CACHE = "pp-shell-v3";
+const CACHE = "pp-shell-v4";
 const SHELL = ["./", "index.html", "style.css", "app.js", "ranking.js", "demo-data.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

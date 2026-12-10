@@ -209,6 +209,31 @@ topSearch.onsubmit = async (e) => {
   try { await openPlayer(name); showPlayer(); }
   catch (err) { showLanding(name, err.message); }
 };
+// Light / dark switch. Starts from the device setting; a choice is kept on this device.
+const themeBtn = document.getElementById("themeBtn");
+const sysDark = matchMedia("(prefers-color-scheme: dark)");
+const currentTheme = () => document.documentElement.dataset.theme || (sysDark.matches ? "dark" : "light");
+function paintThemeBtn() {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  const label = `Switch to ${next} mode`;
+  themeBtn.setAttribute("aria-label", label); themeBtn.title = label;
+  themeBtn.querySelector(".theme-word").textContent = next === "dark" ? "Dark" : "Light";
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    m.content = currentTheme() === "dark" ? "#141311" : "#f1eee7";
+  });
+}
+themeBtn.onclick = () => {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  const apply = () => { document.documentElement.dataset.theme = next; paintThemeBtn(); };
+  store.set("theme", next);
+  const box = themeBtn.getBoundingClientRect();
+  document.documentElement.style.setProperty("--tx", `${box.left + box.width / 2}px`);
+  document.documentElement.style.setProperty("--ty", `${box.top + box.height / 2}px`);
+  if (document.startViewTransition && !calm.matches) document.startViewTransition(apply); else apply();
+};
+sysDark.addEventListener("change", paintThemeBtn);
+paintThemeBtn();
+
 document.getElementById("brand").onclick = (e) => { e.preventDefault(); showLanding(); };
 
 // ---------------------------------------------------------------------------

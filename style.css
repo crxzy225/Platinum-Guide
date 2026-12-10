@@ -124,7 +124,20 @@ select.field option { background: var(--paper); color: var(--ink); }
   font-style: normal; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em;
   color: var(--red); border: 1.5px solid currentColor; padding: 1px 6px; transform: rotate(-4deg) translateY(-3px); display: inline-block;
 }
-.topsearch { display: flex; align-items: center; gap: 8px; flex: 0 1 300px; }
+.topsearch { display: flex; align-items: center; gap: 8px; flex: 0 1 300px; margin-left: auto; }
+.theme-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 0 4px 4px; flex: none;
+  border: 0; background: none; color: var(--ink); cursor: pointer;
+  font-weight: 700; font-stretch: 75%; font-size: 15px; text-transform: uppercase; letter-spacing: .04em;
+}
+.theme-btn svg { width: 22px; height: 22px; transition: transform .45s var(--out, ease); }
+.theme-btn:hover { color: var(--red); }
+.theme-btn:hover svg { transform: rotate(180deg); }
+.theme-word { min-width: 4.2ch; }
+/* Ink spreading out from the switch when the theme changes */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: ink-spread .55s cubic-bezier(.2, .8, .2, 1); }
+@keyframes ink-spread { from { clip-path: circle(0 at var(--tx, 100%) var(--ty, 0)); } to { clip-path: circle(150vmax at var(--tx, 100%) var(--ty, 0)); } }
 .topsearch svg { width: 18px; height: 18px; flex: none; }
 .topsearch input { width: 100%; min-height: 40px; border: 0; border-bottom: 2px solid var(--ink); background: transparent; padding: 4px 2px; border-radius: 0; }
 .topsearch input::placeholder { color: var(--muted); }
@@ -336,9 +349,8 @@ select.field option { background: var(--paper); color: var(--ink); }
   position: absolute; right: 190px; top: 12px; transform: rotate(-7deg); pointer-events: none;
   border: 2.5px solid var(--red); color: var(--red); padding: 2px 10px 3px; text-align: center;
   font-weight: 900; font-stretch: var(--cond); font-size: 22px; line-height: 1; text-transform: uppercase; letter-spacing: .06em;
-  opacity: .85; mix-blend-mode: multiply;
+  opacity: .85;
 }
-@media (prefers-color-scheme: dark) { .stamp { mix-blend-mode: normal; } }
 .stamp small { display: block; font-size: 10px; font-stretch: 100%; letter-spacing: .1em; font-weight: 700; }
 
 textarea.note {
@@ -540,6 +552,8 @@ textarea.note {
 @media (max-width: 520px) {
   .topsearch { flex: 1 1 auto; }
   .topsearch svg { display: none; }
+  .theme-word { display: none; }
+  .theme-btn { padding: 4px 2px; }
   .workbench .controls { position: static; }
 }
 
