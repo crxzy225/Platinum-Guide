@@ -1,5 +1,5 @@
 import { DEMO_TITLES, DEMO_TROPHIES } from "./demo-data.js";
-import { TIERS, POINTS, PROGRESS_BANDS, earnedRate, easeScore, tierFor, sortTrophies, outlookLabel, progressOf, bandFor } from "./ranking.js";
+import { TIERS, POINTS, PROGRESS_BANDS, TAGS, earnedRate, easeScore, tierFor, sortTrophies, outlookLabel, progressOf, bandFor, tagsFor, tagLabel, paceFor, pointsPerLevel, stackKey } from "./ranking.js";
 
 // ---------------------------------------------------------------------------
 // Storage: only this device's own notes and view preferences.
@@ -17,7 +17,9 @@ const LIVE = await fetch("api/ping", { cache: "no-store" })
   .then((r) => r.ok && (r.headers.get("content-type") || "").includes("json"))
   .catch(() => false);
 
+const LANGS = [["en-US", "English"], ["en-GB", "English (UK)"], ["fr-FR", "Français"], ["de-DE", "Deutsch"], ["es-ES", "Español"], ["it-IT", "Italiano"], ["pt-BR", "Português"], ["nl-NL", "Nederlands"], ["pl-PL", "Polski"], ["ru-RU", "Русский"], ["ja-JP", "日本語"], ["ko-KR", "한국어"], ["zh-TW", "中文"]];
 const state = {
+  lang: store.get("lang", "en-US"),
   user: null,      // { onlineId, accountId, avatarUrl, trophySummary } | { demo: true }
   titles: null,
   title: null,
@@ -30,6 +32,8 @@ const state = {
     sort: "easiest", group: "default", q: "", hideEarned: true, pinnedOnly: false, friendOnly: false,
     types: new Set(["bronze", "silver", "gold"]),
     spoilers: store.get("spoilers", false),
+    hints: store.get("hints", false),
+    tag: "all",
   },
 };
 const isDemo = () => !!state.user?.demo;
@@ -46,8 +50,9 @@ async function apiGet(path) {
 const api = {
   user: (name) => apiGet("api/user?name=" + encodeURIComponent(name)),
   titles: (id) => apiGet("api/titles?accountId=" + id),
-  trophies: (id, t) => apiGet("api/trophies?" + new URLSearchParams({ accountId: id, game: t.npCommunicationId, svc: t.npServiceName || "trophy2" })),
-  rarest: (id) => apiGet("api/rarest?accountId=" + id),
+  trophies: (id, t) => apiGet("api/trophies?" + new URLSearchParams({ accountId: id, game: t.npCommunicationId, svc: t.npServiceName || "trophy2", lang: state.lang })),
+  rarest: (id) => apiGet("api/rarest?" + new URLSearchParams({ accountId: id, lang: state.lang })),
+  earned: (id, titles) => apiGet("api/earned?" + new URLSearchParams({ accountId: id, games: titles.map((t) => `${t.npCommunicationId}:${t.npServiceName === "trophy" ? 4 : 5}`).join(",") })),
 };
 
 async function loadTitles() {
@@ -88,6 +93,8 @@ const ICONS = {
   lock: '<path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z" fill="currentColor"/>',
   hidden: '<path d="M12 5c5 0 9 4.5 10 7-1 2.5-5 7-10 7S3 14.5 2 12c1-2.5 5-7 10-7Zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" fill="currentColor" opacity=".55"/>',
   back: '<path d="M14.7 5.3 8 12l6.7 6.7 1.4-1.4L10.8 12l5.3-5.3-1.4-1.4Z" fill="currentColor"/>',
+  copy: '<path d="M8 3h11v13h-2V5H8V3ZM5 7h10v14H5V7Zm2 2v10h6V9H7Z" fill="currentColor"/>',
+  image: '<path d="M3 4h18v16H3V4Zm2 2v9.6l4-4 3.5 3.5 2.5-2.5 4 4V6H5Zm11 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z" fill="currentColor"/>',
   game: '<path d="M7 7h10a5 5 0 0 1 4.8 6.4l-1 3.4a2.6 2.6 0 0 1-4.4 1L14 16h-4l-2.4 1.8a2.6 2.6 0 0 1-4.4-1l-1-3.4A5 5 0 0 1 7 7Zm0 3v1.5H5.5V13H7v1.5h1.5V13H10v-1.5H8.5V10H7Zm9 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm2 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" fill="currentColor"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -160,6 +167,10 @@ const isDone = (t) => platEarned(t) || t.progress >= 100;
 const chaseKey = (t) => (isDone(t) ? 100000 : hasPlat(t) ? 0 : 10000) + (trophiesLeft(t) ?? 999);
 const isHidden = (t) => t.trophyHidden && !t.earned;
 const masked = (t) => isHidden(t) && !state.view.spoilers && !state.revealed.has(t.trophyId);
+const hintOnly = (t) => masked(t) && state.view.hints; // name hidden, description shown
+const monthYear = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+const dayMonth = (ms) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const twinsOf = (title) => (state.titles || []).filter((x) => x.npCommunicationId !== title.npCommunicationId && stackKey(x.trophyTitleName) === stackKey(title.trophyTitleName));
 const shownName = (t) => (isHidden(t) && !state.view.spoilers ? "Hidden trophy" : t.trophyName);
 
 function guideLinks(game, trophy) {
@@ -294,7 +305,7 @@ function showLanding(prefill = "", error = "") {
 }
 
 function startDemo() {
-  state.user = { demo: true, onlineId: "Sample player", trophySummary: { level: 214, earnedTrophies: { platinum: 9, gold: 41, silver: 120, bronze: 512 } } };
+  state.user = { demo: true, onlineId: "Sample player", trophySummary: { level: 214, progress: 62, earnedTrophies: { platinum: 9, gold: 41, silver: 120, bronze: 512 } } };
   state.titles = DEMO_TITLES;
   showPlayer();
 }
@@ -337,15 +348,25 @@ async function showPlayer() {
         <h1>${esc(u.onlineId)}</h1>
         <div class="sub">${s ? `<span>Level <b>${esc(s.level)}</b></span>` : ""}<span><b>${fmt(titles.length)}</b> games</span>${total ? `<span><b>${fmt(total)}</b> trophies</span>` : ""}${isDemo() ? "<span>Sample data</span>" : ""}</div>
       </div>
-      ${isDemo() ? "" : `<div class="tools"><button class="icon-btn" id="shareProfile" title="Copy link to this profile" aria-label="Copy link to this profile">${icon("link")}</button></div>`}
+      <div class="tools">${isDemo() ? "" : `<button class="icon-btn" id="shareProfile" title="Copy link to this profile" aria-label="Copy link to this profile">${icon("link")}</button>`}<button class="icon-btn" id="shareCardP" title="Make a share image" aria-label="Make a share image">${icon("image")}</button></div>
     </section>
     ${total ? `<div class="metal-strip" aria-hidden="true">${metals.map(([k]) => e[k] ? `<span style="width:${(e[k] / total) * 100}%;background:var(--${k})"></span>` : "").join("")}</div>
       <div class="metal-key" aria-label="Trophies earned">${metals.map(([k, l]) => `<span><i class="dot ${k}"></i><b>${cnt(e[k], fmt(e[k]))}</b> ${l}</span>`).join("")}</div>` : ""}
 
-    <div class="kicker"><h2>Hall of fame</h2><p>The rarest trophies from the 12 most recent games</p></div>
+    ${s?.level ? levelLine(s) : ""}
+    <nav class="contents" aria-label="On this page">
+      <a href="#s-next">Play next</a>${pinsAll().length ? `<a href="#s-focus">Focus list</a>` : ""}<a href="#s-fame">Hall of fame</a><a href="#s-games">Games</a><a href="#s-wrapped">${YEAR} wrapped</a><a href="#s-cabinet">Platinum cabinet</a>${!isDemo() && LIVE ? `<a href="#s-h2h">Head to head</a>` : ""}<a href="#s-notes">Your notes</a>
+    </nav>
+
+    <div class="kicker" id="s-next"><h2>Play next</h2><p>Close to a platinum, and played recently</p></div>
+    <div id="playNext"></div>
+
+    ${pinsAll().length ? `<div class="kicker" id="s-focus"><h2>Focus list</h2><p>Everything you've pinned, across your games</p></div><div id="focusAll"></div>` : ""}
+
+    <div class="kicker" id="s-fame"><h2>Hall of fame</h2><p>The rarest trophies from the 12 most recent games</p></div>
     <div class="fame" id="rarest">${'<div class="skel-cell"><div class="skel" style="height:40px;width:50%"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:60%"></div></div>'.repeat(4)}</div>
 
-    <div class="kicker"><h2>Games</h2><p>Tap one to plan it</p></div>
+    <div class="kicker" id="s-games"><h2>Games</h2><p>Tap one to plan it</p></div>
     <div class="controls">
       <div class="tabs" role="group" aria-label="Sort games">
         ${[["recent", "Recent"], ["closest", "Closest to platinum"], ["progress", "Progress"], ["az", "A–Z"]].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${v.homeSort === k}">${l}</button>`).join("")}
@@ -359,8 +380,28 @@ async function showPlayer() {
         <button class="tick" id="hideDone" aria-pressed="${!!v.hideDone}">Hide finished</button>
       </div>
     </div>
-    <div class="ledger" id="games"></div>`;
+    <div class="ledger" id="games"></div>
 
+    <div class="kicker" id="s-wrapped"><h2>${YEAR} wrapped</h2><p>Your trophy year, from your most recently played games</p></div>
+    <div id="wrapped"><button class="btn" id="wrapBtn">Unwrap ${YEAR}</button></div>
+
+    <div class="kicker" id="s-cabinet"><h2>Platinum cabinet</h2><p>${e?.platinum ? `${fmt(e.platinum)} platinum${e.platinum === 1 ? "" : "s"}, rarest first` : "Every platinum, with its date and rarity"}</p></div>
+    <div id="cabinet"><button class="btn" id="cabBtn">Open the cabinet</button></div>
+
+    ${!isDemo() && LIVE ? `<div class="kicker" id="s-h2h"><h2>Head to head</h2><p>Compare with any public profile. Nothing is saved.</p></div>
+    <form class="h2h-form" id="h2hForm"><input class="line-input" id="h2hName" placeholder="Friend's PSN username" aria-label="Friend's PSN username" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" /><button class="btn ink">Compare</button></form>
+    <p class="form-error" id="h2hErr" role="alert"></p>
+    <div id="h2h"></div>` : ""}
+
+    <div class="kicker" id="s-notes"><h2>Your notes</h2><p>Pins, notes and ratings live only on this device</p></div>
+    <div class="backup">
+      <button class="btn" id="exportNotes">Export notes</button>
+      <label class="btn" for="importNotes">Import notes</label><input class="sr" type="file" id="importNotes" accept="application/json,.json" />
+      <span class="muted">Move them to another phone or keep a backup. No usernames are in the file.</span>
+    </div>`;
+
+  const stacks = new Map();
+  for (const t of titles) { const k = stackKey(t.trophyTitleName); stacks.set(k, (stacks.get(k) || 0) + 1); }
   const draw = () => {
     const q = (v.gameQ || "").toLowerCase(), plat = v.platform || "All";
     let list = titles.filter((t) => t.trophyTitleName.toLowerCase().includes(q) && (!v.hideDone || !isDone(t)) &&
@@ -370,14 +411,14 @@ async function showPlayer() {
     if (v.homeSort === "az") list = [...list].sort((a, b) => a.trophyTitleName.localeCompare(b.trophyTitleName));
     const lim = v.gameLimit || 60;
     document.getElementById("games").innerHTML = list.slice(0, lim).map((t) => {
-      const left = trophiesLeft(t), done = isDone(t), pe = platEarned(t);
+      const left = trophiesLeft(t), done = isDone(t), pe = platEarned(t), stacked = (stacks.get(stackKey(t.trophyTitleName)) || 0) > 1;
       const close = hasPlat(t) && !done && left != null && left > 0 && left <= 3;
       return `<a class="grow-row game" href="#${esc(t.npCommunicationId)}" data-id="${esc(t.npCommunicationId)}">
         <div class="left ${pe ? "plat" : ""}"><b>${pe ? "Plat" : `${cnt(t.progress, t.progress)}<small>%</small>`}</b></div>
         ${img(t.trophyTitleIconUrl)}
         <div>
           <div class="name">${esc(t.trophyTitleName)}</div>
-          <div class="meta"><span>${esc((t.trophyTitlePlatform || "").replace(",", " · "))}</span>
+          <div class="meta"><span>${esc((t.trophyTitlePlatform || "").replace(",", " · "))}</span>${stacked ? `<span class="tag" title="You have another version of this game too">Stack</span>` : ""}
             ${close ? `<span class="close">${left} to platinum</span>` : `<span>${pe ? "Platinum earned" : left == null ? "" : left === 0 ? "Complete" : `${left} left`}</span>`}</div>
         </div>
         <div class="rail ${done ? "done" : ""}" aria-hidden="true"><span style="width:${t.progress}%"></span></div>
@@ -404,7 +445,235 @@ async function showPlayer() {
   };
   const sp = document.getElementById("shareProfile");
   if (sp) sp.onclick = () => copyLink(playerUrl());
+  document.getElementById("shareCardP").onclick = () => shareCard("player");
+  drawPlayNext();
+  drawFocusAll();
+  document.getElementById("wrapBtn").onclick = loadWrapped;
+  document.getElementById("cabBtn").onclick = loadCabinet;
+  const hf = document.getElementById("h2hForm");
+  if (hf) hf.onsubmit = runH2H;
+  document.getElementById("exportNotes").onclick = exportNotes;
+  document.getElementById("importNotes").onchange = importNotes;
+  app.querySelector(".contents").onclick = (ev) => {
+    const a = ev.target.closest("a"); if (!a) return;
+    ev.preventDefault();
+    document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+  };
   loadRarest();
+}
+
+const YEAR = new Date().getFullYear();
+
+function levelLine(s) {
+  const per = pointsPerLevel(s.level), prog = Number(s.progress) || 0;
+  const need = Math.max(1, Math.round(((100 - prog) / 100) * per));
+  return `<div class="level-line">
+    <span class="lv"><small>Level</small> ${esc(s.level)}</span>
+    <div class="rail" role="progressbar" aria-label="Progress to level ${s.level + 1}" aria-valuenow="${prog}" aria-valuemin="0" aria-valuemax="100"><span style="width:${prog}%"></span></div>
+    <span class="lv next"><small>Next</small> ${s.level + 1}</span>
+    <p>About <b>${fmt(need)}</b> trophy points to go. That's roughly ${Math.ceil(need / 90)} gold${Math.ceil(need / 90) === 1 ? "" : "s"} or ${Math.ceil(need / 15)} bronzes.</p>
+  </div>`;
+}
+
+// Play next: unfinished platinum games, scored by how close they are and how recently they were played.
+function playNextList() {
+  const now = Date.now();
+  return state.titles.filter((t) => hasPlat(t) && !isDone(t) && t.progress > 0 && trophiesLeft(t) != null)
+    .map((t) => {
+      const days = t.lastUpdatedDateTime ? (now - Date.parse(t.lastUpdatedDateTime)) / 864e5 : 365;
+      return { t, days, score: trophiesLeft(t) + days / 10 - t.progress / 10 };
+    })
+    .sort((a, b) => a.score - b.score).slice(0, 6);
+}
+function drawPlayNext(i = 0) {
+  const el = document.getElementById("playNext"), list = playNextList();
+  if (!list.length) { el.innerHTML = `<p class="empty">No platinum in progress right now. Start one and it'll show up here.</p>`; return; }
+  const { t, days } = list[i % list.length], left = trophiesLeft(t);
+  const ago = days < 1 ? "today" : days < 2 ? "yesterday" : days < 60 ? `${Math.round(days)} days ago` : `in ${monthYear(Date.parse(t.lastUpdatedDateTime))}`;
+  el.innerHTML = `<div class="play-next">
+    <div class="pn-num"><b>${left}</b><span>trophies to platinum</span></div>
+    <div class="pn-main">
+      <h3>${esc(t.trophyTitleName)}</h3>
+      <p>${t.progress}% done · ${esc((t.trophyTitlePlatform || "").replace(",", " · "))} · last played ${ago}</p>
+      <div class="pn-actions">
+        <button class="btn ink" id="pnGo">Plan it</button>
+        ${list.length > 1 ? `<button class="btn bare" id="pnAnother">Something else (${(i % list.length) + 1}/${list.length})</button>` : ""}
+      </div>
+    </div>
+  </div>`;
+  document.getElementById("pnGo").onclick = () => showGame(t);
+  const an = document.getElementById("pnAnother");
+  if (an) an.onclick = () => { drawPlayNext(i + 1); document.getElementById("pnAnother")?.focus(); };
+}
+
+// Focus list across games: read every game's notes on this device.
+function pinsAll() {
+  if (!state.titles) return [];
+  const byId = new Map(state.titles.map((t) => [t.npCommunicationId, t]));
+  const out = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k?.startsWith("pp:notes:")) continue;
+    const game = byId.get(k.slice(9));
+    if (!game) continue;
+    for (const [id, n] of Object.entries(store.get(k.slice(3), {}))) if (n?.pinned) out.push({ game, id: Number(id), n });
+  }
+  return out;
+}
+function drawFocusAll() {
+  const el = document.getElementById("focusAll");
+  if (!el) return;
+  el.innerHTML = `<div class="focus-all">${pinsAll().map(({ game, id, n }) => `
+    <button class="fa-row" data-game="${esc(game.npCommunicationId)}" data-tid="${id}">
+      <b>${esc(n.hidden && !state.view.spoilers ? "Hidden trophy" : n.name || `Trophy #${id}`)}</b>
+      <span>${esc(game.trophyTitleName)}</span>
+      ${n.note ? `<i>${esc(n.note)}</i>` : ""}
+    </button>`).join("")}</div>`;
+  el.onclick = (ev) => {
+    const b = ev.target.closest(".fa-row"); if (!b) return;
+    state.highlight = Number(b.dataset.tid);
+    showGame(state.titles.find((t) => t.npCommunicationId === b.dataset.game));
+  };
+}
+
+// Earned history for many games: real PSN data, or the sample.
+async function earnedFor(titles) {
+  if (isDemo()) return Object.fromEntries(titles.map((t) => [t.npCommunicationId, (DEMO_TROPHIES[t.npCommunicationId] || []).filter((x) => x.earned)
+    .map((x) => ({ id: x.trophyId, type: x.trophyType, rate: x.trophyEarnedRate, date: x.earnedDateTime }))]));
+  return (await api.earned(state.user.accountId, titles)).games;
+}
+
+async function loadWrapped() {
+  const el = document.getElementById("wrapped");
+  el.innerHTML = `<div class="skel" style="height:220px"></div>`;
+  const recent = state.titles.filter((t) => !t.lastUpdatedDateTime || new Date(t.lastUpdatedDateTime).getFullYear() === YEAR).slice(0, 40);
+  try {
+    const games = await earnedFor(recent);
+    const mine = recent.flatMap((t) => (games[t.npCommunicationId] || []).filter((x) => x.date && new Date(x.date).getFullYear() === YEAR).map((x) => ({ ...x, title: t })));
+    if (!mine.length) { el.innerHTML = `<p class="empty">No trophies earned in ${YEAR} yet.</p>`; return; }
+    const count = (ty) => mine.filter((x) => x.type === ty).length;
+    const months = Array.from({ length: 12 }, (_, m) => mine.filter((x) => new Date(x.date).getMonth() === m).length);
+    const best = months.indexOf(Math.max(...months)), peak = Math.max(...months);
+    const monthName = (m) => new Date(YEAR, m, 1).toLocaleDateString(undefined, { month: "long" });
+    const rare = mine.filter((x) => x.rate != null).sort((a, b) => parseFloat(a.rate) - parseFloat(b.rate))[0];
+    const played = new Set(mine.map((x) => x.title.npCommunicationId)).size;
+    const points = mine.reduce((n, x) => n + (POINTS[x.type] || 0), 0);
+    let rareName = "";
+    if (rare) {
+      try {
+        const list = isDemo() ? DEMO_TROPHIES[rare.title.npCommunicationId] : (await api.trophies(state.user.accountId, rare.title)).trophies;
+        rareName = list.find((x) => x.trophyId === rare.id)?.trophyName || "";
+      } catch { /* the name is a nice-to-have */ }
+    }
+    el.innerHTML = `<div class="wrapped">
+      <div class="w-big"><b>${cnt(mine.length, fmt(mine.length))}</b><span>trophies earned in ${YEAR}</span></div>
+      <dl class="w-stats">
+        <div><dt>Platinums</dt><dd>${count("platinum")}</dd></div>
+        <div><dt>Golds</dt><dd>${count("gold")}</dd></div>
+        <div><dt>Games played</dt><dd>${played}</dd></div>
+        <div><dt>Points</dt><dd>${fmt(points)}</dd></div>
+      </dl>
+      <div class="w-months" role="img" aria-label="Trophies per month. Busiest: ${monthName(best)} with ${peak}.">
+        ${months.map((n, m) => `<div class="${m === best ? "best" : ""}"><i style="height:${peak ? Math.max(n ? 6 : 0, (n / peak) * 100) : 0}%"></i><span>${monthName(m).slice(0, 1)}</span></div>`).join("")}
+      </div>
+      <p class="w-note">Busiest month: <b>${monthName(best)}</b>, with ${peak} trophies.${rare ? ` Rarest earn: <b>${esc(rareName || "a " + rare.type)}</b> in ${esc(rare.title.trophyTitleName)}, which only ${rateNum(parseFloat(rare.rate))}% of players have.` : ""}</p>
+    </div>`;
+    stagger(el); countUp(el);
+  } catch (err) { el.innerHTML = `<p class="empty">${esc(err.message)}</p>`; }
+}
+
+async function loadCabinet() {
+  const el = document.getElementById("cabinet");
+  const plats = state.titles.filter(platEarned).slice(0, 40);
+  if (!plats.length) { el.innerHTML = `<p class="empty">No platinums yet. The first one goes here.</p>`; return; }
+  el.innerHTML = `<div class="skel" style="height:180px"></div>`;
+  try {
+    const games = await earnedFor(plats);
+    const rows = plats.map((t) => ({ t, p: (games[t.npCommunicationId] || []).find((x) => x.type === "platinum") }))
+      .filter((x) => x.p).sort((a, b) => parseFloat(a.p.rate ?? 100) - parseFloat(b.p.rate ?? 100));
+    const total = state.user.trophySummary?.earnedTrophies?.platinum || plats.length;
+    el.innerHTML = `<div class="cabinet">${rows.map(({ t, p }) => `
+      <button class="plate" data-id="${esc(t.npCommunicationId)}">
+        <b>${p.rate != null ? `${rateNum(parseFloat(p.rate))}<small>%</small>` : "?"}</b>
+        <span class="pg">${esc(t.trophyTitleName)}</span>
+        <span class="pd">${p.date ? dayMonth(Date.parse(p.date)) : ""}</span>
+      </button>`).join("")}</div>
+      ${total > rows.length ? `<p class="muted">Showing the ${rows.length} most recent of ${fmt(total)} platinums.</p>` : ""}`;
+    el.onclick = (ev) => { const b = ev.target.closest(".plate"); if (b) showGame(state.titles.find((x) => x.npCommunicationId === b.dataset.id)); };
+    stagger(el);
+  } catch (err) { el.innerHTML = `<p class="empty">${esc(err.message)}</p>`; }
+}
+
+// Head to head and shared games. The friend lives only in memory.
+async function runH2H(ev) {
+  ev.preventDefault();
+  const input = document.getElementById("h2hName"), err = document.getElementById("h2hErr"), out = document.getElementById("h2h");
+  const name = input.value.trim();
+  if (!NAME_RE.test(name)) { err.textContent = "PSN usernames are 3–16 letters, numbers, - or _."; return; }
+  err.textContent = ""; out.innerHTML = `<div class="skel" style="height:200px"></div>`;
+  try {
+    const friend = await api.user(name);
+    const theirTitles = (await api.titles(friend.accountId)).titles;
+    const me = state.user, a = me.trophySummary?.earnedTrophies || {}, b = friend.trophySummary?.earnedTrophies || {};
+    const tot = (o) => (o.platinum || 0) + (o.gold || 0) + (o.silver || 0) + (o.bronze || 0);
+    const rows = [["Level", me.trophySummary?.level || 0, friend.trophySummary?.level || 0], ["Platinum", a.platinum || 0, b.platinum || 0], ["Gold", a.gold || 0, b.gold || 0],
+      ["Silver", a.silver || 0, b.silver || 0], ["Bronze", a.bronze || 0, b.bronze || 0], ["All trophies", tot(a), tot(b)], ["Games", state.titles.length, theirTitles.length]];
+    const theirs = new Map(theirTitles.map((t) => [t.npCommunicationId, t]));
+    const shared = state.titles.filter((t) => theirs.has(t.npCommunicationId)).map((t) => ({ t, mine: t.progress, them: theirs.get(t.npCommunicationId).progress }))
+      .sort((x, y) => Math.abs(y.mine - y.them) - Math.abs(x.mine - x.them));
+    const wins = rows.filter(([, x, y]) => x > y).length, losses = rows.filter(([, x, y]) => y > x).length;
+    out.innerHTML = `
+      <div class="h2h">
+        <div class="h2h-head"><span>${esc(me.onlineId)}</span><b>${wins}<i>–</i>${losses}</b><span>${esc(friend.onlineId)}</span></div>
+        ${rows.map(([l, x, y]) => `<div class="h2h-row"><span class="${x > y ? "win" : ""}">${fmt(x)}</span><em>${l}</em><span class="${y > x ? "win" : ""}">${fmt(y)}</span></div>`).join("")}
+      </div>
+      <h3 class="shared-h">${shared.length} shared ${shared.length === 1 ? "game" : "games"}</h3>
+      ${shared.length ? `<div class="shared">${shared.slice(0, 30).map(({ t, mine, them }) => `
+        <button class="sh-row" data-id="${esc(t.npCommunicationId)}">
+          <span class="sh-name">${esc(t.trophyTitleName)}</span>
+          <span class="sh-bars"><i style="width:${mine}%"></i><i class="them" style="width:${them}%"></i></span>
+          <span class="sh-nums"><b class="${mine > them ? "win" : ""}">${mine}%</b> · <b class="${them > mine ? "win" : ""}">${them}%</b></span>
+        </button>`).join("")}</div>
+        <p class="muted">Top bar: you. Bottom bar: ${esc(friend.onlineId)}. Tap a game to compare trophy by trophy.</p>` : `<p class="muted">No games in common.</p>`}`;
+    out.querySelectorAll(".sh-row").forEach((r) => r.onclick = async () => {
+      await showGame(state.titles.find((t) => t.npCommunicationId === r.dataset.id));
+      try {
+        const data = await api.trophies(friend.accountId, state.title);
+        state.compare = { name: friend.onlineId, earned: new Set(data.trophies.filter((t) => t.earned).map((t) => t.trophyId)) };
+        renderGame();
+      } catch { /* their list may be private for this game */ }
+    });
+  } catch (e2) { out.innerHTML = ""; err.textContent = e2.message; }
+}
+
+// Notes backup: every game's pins, notes and ratings on this device.
+function exportNotes() {
+  const notes = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k?.startsWith("pp:notes:")) notes[k.slice(9)] = store.get(k.slice(3), {});
+  }
+  const blob = new Blob([JSON.stringify({ app: "platinum-planner", version: 1, exported: new Date().toISOString(), notes }, null, 2)], { type: "application/json" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `platinum-planner-notes-${new Date().toISOString().slice(0, 10)}.json` });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(`Exported notes for ${Object.keys(notes).length} game${Object.keys(notes).length === 1 ? "" : "s"}`);
+}
+async function importNotes(ev) {
+  const file = ev.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.app !== "platinum-planner" || typeof data.notes !== "object") throw new Error();
+    let n = 0;
+    for (const [game, entries] of Object.entries(data.notes)) {
+      if (!/^[A-Z0-9_]{6,20}$/.test(game) || typeof entries !== "object") continue;
+      const cur = store.get("notes:" + game, {});
+      for (const [id, val] of Object.entries(entries)) if (/^\d+$/.test(id) && val && typeof val === "object") cur[id] = { ...cur[id], ...val };
+      store.set("notes:" + game, cur); n++;
+    }
+    toast(`Imported notes for ${n} game${n === 1 ? "" : "s"}`);
+    showPlayer();
+  } catch { toast("That file isn't a Platinum Planner notes export."); }
+  ev.target.value = "";
 }
 
 async function loadRarest() {
@@ -417,6 +686,7 @@ async function loadRarest() {
       }))).sort((a, b) => parseFloat(a.rate) - parseFloat(b.rate)).slice(0, 8);
     } else list = (await api.rarest(state.user.accountId)).trophies;
   } catch { list = []; }
+  state.rarest = list;
   if (!document.body.contains(el)) return;
   el.innerHTML = list.length ? list.map((t, i) => `
     <div class="rare" title="${esc(t.detail || "")}">
@@ -469,10 +739,16 @@ function renderGame() {
   const hardest = sortTrophies(remaining, "hardest", notes)[0];
   const typeCount = (ty) => `${rest.filter((t) => t.trophyType === ty && t.earned).length}/${rest.filter((t) => t.trophyType === ty).length}`;
   const pct = rest.length ? Math.round((earned / rest.length) * 100) : 0;
+  const onlineLeft = remaining.filter((t) => tagsFor(t).includes("online"));
+  const pace = plat && !plat.earned ? paceFor(state.trophies) : null;
+  const twins = twinsOf(title);
+  const spread = TIERS.map((tier) => { const all = rest.filter((t) => tierFor(earnedRate(t)).id === tier.id); return { tier, all: all.length, got: all.filter((t) => t.earned).length }; });
+  const spreadMax = Math.max(1, ...spread.map((x) => x.all));
 
   let list = rest.filter((t) =>
     v.types.has(t.trophyType) &&
-    (!v.hideEarned || !t.earned) &&
+    (v.sort === "recent" ? t.earned : !v.hideEarned || !t.earned) &&
+    (v.tag === "all" || tagsFor(t).includes(v.tag)) &&
     (!v.pinnedOnly || notes[t.trophyId]?.pinned) &&
     (!v.friendOnly || !cmp || (cmp.earned.has(t.trophyId) && !t.earned)) &&
     (!v.q || `${t.trophyName} ${t.trophyDetail} ${notes[t.trophyId]?.note || ""}`.toLowerCase().includes(v.q.toLowerCase())));
@@ -481,7 +757,17 @@ function renderGame() {
   const section = (label, hint, cls, items) => items.length
     ? `<section class="tier"><div class="tier-head ${cls}"><h3>${label}<sup>${items.length}</sup></h3><p>${hint}</p></div>${items.map((t) => trophyCard(t, notes)).join("")}</section>` : "";
   let body;
-  if (!list.length) body = `<p class="empty">${remaining.length ? "Nothing matches these filters." : "Every trophy here is earned. Nice work."}</p>`;
+  if (!list.length) body = `<p class="empty">${v.sort === "recent" ? "Nothing earned here yet. Your diary starts with the first trophy." : remaining.length ? "Nothing matches these filters." : "Every trophy here is earned. Nice work."}</p>`;
+  else if (v.sort === "recent") {
+    // Diary: earned trophies grouped by the day you got them.
+    const days = new Map();
+    for (const t of list) {
+      const key = t.earnedDateTime ? new Date(t.earnedDateTime).toDateString() : "Undated";
+      days.set(key, [...(days.get(key) || []), t]);
+    }
+    body = [...days].map(([key, items]) => section(key === "Undated" ? "Undated" : new Date(key).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }),
+      key === "Undated" ? "no date from PSN" : `${new Date(key).getFullYear()} · ${items.length} earned`, "diary", items)).join("");
+  }
   else if (v.sort === "easiest") body = TIERS.map((tier) => section(tier.label, tier.hint, tier.id === "ultra" ? "ultra" : "", list.filter((t) => tierFor(easeScore(t, notes[t.trophyId]?.difficulty)).id === tier.id))).join("");
   else if (v.sort === "nearly") {
     const tracked = list.filter((t) => progressOf(t)), other = list.filter((t) => !progressOf(t));
@@ -494,12 +780,15 @@ function renderGame() {
       <a class="btn bare" href="./" id="backBtn">${icon("back")} ${esc(state.user.onlineId)}'s games</a>
       <span class="tools">
         ${isDemo() ? "" : `<button class="icon-btn" id="shareGame" title="Copy link to this game" aria-label="Copy link to this game">${icon("link")}</button>`}
+        <button class="icon-btn" id="copyText" title="Copy the checklist as text" aria-label="Copy the checklist as text">${icon("copy")}</button>
+        <button class="icon-btn" id="shareCard" title="Make a share image" aria-label="Make a share image">${icon("image")}</button>
         <button class="icon-btn" id="printBtn" title="Print a checklist" aria-label="Print a checklist">${icon("print")}</button>
       </span>
     </div>
     <section class="masthead game">
       ${title.trophyTitleIconUrl ? `<img class="pic" src="${esc(title.trophyTitleIconUrl)}" alt="" />` : `<span class="pic">${icon("game")}</span>`}
-      <div><h1>${esc(title.trophyTitleName)}</h1></div>
+      <div><h1>${esc(title.trophyTitleName)}</h1>
+        ${twins.length ? `<div class="twins">${twins.map((x) => `<button class="btn bare" data-twin="${esc(x.npCommunicationId)}">Also on ${esc((x.trophyTitlePlatform || "").replace(",", " · "))}: ${x.progress}% done</button>`).join("")}</div>` : ""}</div>
       <div class="scoreboard">
         <span><b>${cnt(earned, earned)}/${rest.length}</b>trophies</span>
         <span><b>${cnt(ptsGot, fmt(ptsGot))}</b>of ${fmt(ptsAll)} points</span>
@@ -515,23 +804,42 @@ function renderGame() {
           ${plat.earned ? `<div class="verdict earned">Earned</div>`
             : `<div class="verdict ${look.cls}">${look.label}</div>
                <p>${rateNum(earnedRate(plat))}% of players have it, about ${oneIn(earnedRate(plat))}. ${ultraLeft ? `${ultraLeft} ultra-rare left.` : "No ultra-rare left."}</p>
-               ${hardest ? `<p>Toughest left: <strong>${esc(shownName(hardest))}</strong> (${rateNum(earnedRate(hardest))}%)</p>` : ""}`}
+               ${hardest ? `<p>Toughest left: <strong>${esc(shownName(hardest))}</strong> (${rateNum(earnedRate(hardest))}%)</p>` : ""}
+               ${pace ? `<p class="pace">${pace.paused
+                 ? `Last trophy ${dayMonth(pace.last)}. Pick it back up and, at your old pace, platinum is about <strong>${Math.max(1, Math.round((pace.eta - Date.now()) / 864e5 / 30))} months</strong> of play away.`
+                 : `At your pace, platinum around <strong>${monthYear(pace.eta)}</strong>.`}</p>` : ""}`}
         </section>` : ""}
         ${next.length ? `<section>
           <h3>Next up <button class="btn bare" id="pickBtn">${icon("dice")} Pick one</button></h3>
           <ol>${next.map((t) => `<li>${esc(shownName(t))} <span>${rateNum(earnedRate(t))}%</span></li>`).join("")}</ol>
         </section>` : ""}
+        ${onlineLeft.length ? `<section class="miss online">
+          <h3>${onlineLeft.length} online ${onlineLeft.length > 1 ? "trophies" : "trophy"} left</h3>
+          <p>Servers can shut down. Get these done first.</p>
+          <ul>${onlineLeft.slice(0, 5).map((t) => `<li>${esc(shownName(t))}</li>`).join("")}${onlineLeft.length > 5 ? `<li>and ${onlineLeft.length - 5} more</li>` : ""}</ul>
+        </section>` : ""}
         ${missables.length ? `<section class="miss">
           <h3>${missables.length} missable ${missables.length > 1 ? "trophies" : "trophy"} left</h3>
           <ul>${missables.map((t) => `<li>${esc(shownName(t))}</li>`).join("")}</ul>
         </section>` : ""}
+        ${rest.length ? `<section>
+          <h3>Rarity spread</h3>
+          <div class="spread">${spread.map(({ tier, all, got }) => `<div class="sp-row ${tier.id}"><span>${tier.label}</span>
+            <div class="sp-bar" role="img" aria-label="${got} of ${all} earned"><i style="width:${(all / spreadMax) * 100}%"><b style="width:${all ? (got / all) * 100 : 0}%"></b></i></div><span>${got}/${all}</span></div>`).join("")}</div>
+          <p>Solid bar: earned. Outline: still to get.</p>
+        </section>` : ""}
+        ${isDemo() ? "" : `<section>
+          <h3><label for="langSel">Trophy language</label></h3>
+          <select class="field" id="langSel">${LANGS.map(([k, l]) => `<option value="${k}" ${state.lang === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        </section>`}
+        <p class="kbd-hint">Press <kbd>?</kbd> for keyboard shortcuts</p>
       </aside>
 
       <div class="workbench">
         <div class="controls">
           <div class="line1">
             <div class="tabs" role="group" aria-label="Order">
-              ${[["easiest", "Easiest"], ["nearly", "Nearly done"], ["recent", "Recently earned"], ["default", "Game order"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${v.sort === k}">${l}</button>`).join("")}
+              ${[["easiest", "Easiest"], ["value", "Best value"], ["nearly", "Nearly done"], ["recent", "Diary"], ["default", "Game order"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${v.sort === k}">${l}</button>`).join("")}
             </div>
           </div>
           <div class="line2">
@@ -539,12 +847,17 @@ function renderGame() {
             ${groupIds.length > 1 ? `<select class="field" id="groupSel" aria-label="Trophy group">
               ${groupIds.map((id) => `<option value="${esc(id)}" ${v.group === id ? "selected" : ""}>${esc(groupName(id))}${id === "default" ? " (platinum)" : ""}</option>`).join("")}
               <option value="all" ${v.group === "all" ? "selected" : ""}>Everything incl. DLC</option></select>` : ""}
+            <select class="field" id="tagSel" aria-label="Kind of trophy">
+              <option value="all">All kinds</option>
+              ${TAGS.map((g) => `<option value="${g.id}" ${v.tag === g.id ? "selected" : ""}>${g.label}</option>`).join("")}
+            </select>
           </div>
           <div class="ticks">
             ${["bronze", "silver", "gold"].map((t) => `<button class="tick" data-type="${t}" aria-pressed="${v.types.has(t)}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
             <button class="tick" id="hideEarned" aria-pressed="${v.hideEarned}">Hide earned</button>
             <button class="tick" id="pinnedOnly" aria-pressed="${v.pinnedOnly}">Focus list</button>
             <button class="tick" id="spoilers" aria-pressed="${v.spoilers}">Show spoilers</button>
+            ${v.spoilers ? "" : `<button class="tick" id="hints" aria-pressed="${v.hints}" title="Show what hidden trophies ask for, but keep their names hidden">Hints only</button>`}
             ${!isDemo() && LIVE ? (cmp ? `<button class="tick" id="friendOnly" aria-pressed="${v.friendOnly}">Only ${esc(cmp.name)}'s</button>` : `<button class="tick" id="cmpOpen" aria-expanded="${!!state.cmpOpen}">Compare with a friend</button>`) : ""}
           </div>
           ${cmp ? `<div class="compare-row"><span>Comparing with <strong>${esc(cmp.name)}</strong>: ${(() => { const n = rest.filter((t) => cmp.earned.has(t.trophyId) && !t.earned).length; return `${n} ${n === 1 ? "trophy" : "trophies"} they have that you don't`; })()}.</span><button class="btn bare" id="cmpClear">Stop comparing</button></div>`
@@ -580,6 +893,7 @@ function progressBar(t) {
 function trophyCard(t, notes) {
   const n = notes[t.trophyId] || {};
   const rate = earnedRate(t), tier = tierFor(rate), hide = masked(t), cmp = state.compare;
+  const hideDetail = hide && !hintOnly(t), tags = hideDetail ? [] : tagsFor(t);
   const when = t.earned && t.earnedDateTime ? new Date(t.earnedDateTime).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   return `
   <article class="trow trophy ${tier.id === "ultra" ? "ultra" : ""} ${t.earned ? "earned" : ""} ${n.pinned ? "pinned" : ""}" data-id="${t.trophyId}">
@@ -587,10 +901,11 @@ function trophyCard(t, notes) {
     <div class="ticon ${t.trophyType}" title="${t.trophyType}">${hide ? icon("hidden") : t.trophyIconUrl ? `<img src="${esc(t.trophyIconUrl)}" alt="" loading="lazy" decoding="async" />` : `<i class="dot ${t.trophyType}"></i>`}</div>
     <div class="tmain">
       ${hide ? `<button class="reveal" data-act="reveal">Hidden trophy · tap to reveal</button>` : `<div class="tname">${esc(t.trophyName)}</div>`}
-      ${hide ? "" : `<div class="tdetail">${esc(t.trophyDetail)}</div>`}
+      ${hideDetail ? "" : `<div class="tdetail">${esc(t.trophyDetail)}</div>`}
       <div class="tmeta">
         <span class="type"><i class="dot ${t.trophyType}"></i>${t.trophyType}</span>
         <span>${tier.label}</span>
+        ${tags.map((id) => `<span class="tag t-${id}">${tagLabel(id)}</span>`).join("")}
         ${n.missable ? `<span class="tag-miss">Missable</span>` : ""}
         ${t.earned ? `<span class="sr">Earned${when ? " " + esc(when) : ""}</span>` : ""}
         ${cmp ? (cmp.earned.has(t.trophyId) ? `<span class="tag-friend">${esc(cmp.name)} has it</span>` : `<span>${esc(cmp.name)}: not yet</span>`) : ""}
@@ -618,6 +933,14 @@ function bindGame() {
   const v = state.view, title = state.title;
   document.getElementById("backBtn").onclick = (e) => { e.preventDefault(); showPlayer(); };
   document.getElementById("printBtn").onclick = printChecklist;
+  document.getElementById("copyText").onclick = () => copyText(checklistText(), "Checklist copied");
+  document.getElementById("shareCard").onclick = () => shareCard("game");
+  document.querySelectorAll("[data-twin]").forEach((b) => b.onclick = () => showGame(state.titles.find((x) => x.npCommunicationId === b.dataset.twin)));
+  document.getElementById("tagSel").onchange = (e) => { v.tag = e.target.value; renderGame(); };
+  const hb = document.getElementById("hints");
+  if (hb) hb.onclick = () => { v.hints = !v.hints; store.set("hints", v.hints); renderGame(); };
+  const ls = document.getElementById("langSel");
+  if (ls) ls.onchange = (e) => { state.lang = e.target.value; store.set("lang", state.lang); showGame(title); };
   const sg = document.getElementById("shareGame");
   if (sg) sg.onclick = () => copyLink(playerUrl(title.npCommunicationId));
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { v.sort = b.dataset.view; renderGame(); });
@@ -669,7 +992,10 @@ function bindGame() {
     const btn = e.target.closest("[data-act]"); if (!btn || btn.tagName === "SELECT" || btn.tagName === "TEXTAREA") return;
     const id = Number(btn.closest(".trophy").dataset.id), n = getNotes(title)[id] || {};
     if (btn.dataset.act === "reveal") state.revealed.add(id);
-    if (btn.dataset.act === "pin") setNote(title, id, { pinned: !n.pinned });
+    if (btn.dataset.act === "pin") {
+      const tr = state.trophies.find((x) => x.trophyId === id) || {};
+      setNote(title, id, { pinned: !n.pinned, name: tr.trophyName, hidden: !!tr.trophyHidden, game: title.trophyTitleName });
+    }
     if (btn.dataset.act === "missable") setNote(title, id, { missable: !n.missable });
     if (btn.dataset.act === "note") state.editing = state.editing === id && !n.note ? null : id;
     renderGame();
@@ -688,6 +1014,24 @@ function bindGame() {
 // ---------------------------------------------------------------------------
 // Printable checklist: remaining trophies, easiest first, with notes
 // ---------------------------------------------------------------------------
+function checklistText() {
+  const title = state.title, notes = getNotes(title), v = state.view;
+  const left = state.trophies.filter((t) => t.trophyType !== "platinum" && !t.earned && (v.group === "all" || (t.trophyGroupId || "default") === v.group));
+  const sorted = sortTrophies(left, "easiest", notes);
+  const lines = [`${title.trophyTitleName}: ${left.length} trophies left (easiest first)`];
+  for (const tier of TIERS) {
+    const l = sorted.filter((t) => tierFor(easeScore(t, notes[t.trophyId]?.difficulty)).id === tier.id);
+    if (!l.length) continue;
+    lines.push("", tier.label.toUpperCase());
+    for (const t of l) lines.push(`[ ] ${shownName(t)} (${t.trophyType}, ${rateNum(earnedRate(t))}%)${notes[t.trophyId]?.missable ? " MISSABLE" : ""}${isHidden(t) && !v.spoilers ? "" : ` - ${t.trophyDetail}`}${notes[t.trophyId]?.note ? `\n    Note: ${notes[t.trophyId].note}` : ""}`);
+  }
+  return lines.join("\n");
+}
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); }
+  catch { prompt("Copy this", text); }
+}
+
 function printChecklist() {
   const title = state.title, notes = getNotes(title), v = state.view;
   const left = state.trophies.filter((t) => t.trophyType !== "platinum" && !t.earned && (v.group === "all" || (t.trophyGroupId || "default") === v.group));
@@ -704,6 +1048,131 @@ function printChecklist() {
         <span class="rate">${earnedRate(t)}%</span></div>`).join("")}`).join("")}`;
   window.print();
 }
+
+// ---------------------------------------------------------------------------
+// Share image: a ledger-style card drawn on a canvas, shared or downloaded.
+// ---------------------------------------------------------------------------
+async function shareCard(kind) {
+  const W = 1080, H = 1350, c = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = c.getContext("2d");
+  const dark = currentTheme() === "dark";
+  const C = { paper: dark ? "#141311" : "#f1eee7", ink: dark ? "#ece7dc" : "#141311", red: dark ? "#ff5a3a" : "#c92f17", muted: dark ? "#a59f92" : "#5c574d", hair: dark ? "#3a3631" : "#cbc3b2" };
+  await Promise.all(["900 100px Archivo", "700 40px Archivo", "400 30px Archivo"].map((f) => document.fonts.load(f).catch(() => {})));
+  const font = (w, size, narrow = true) => { x.font = `${w} ${size}px Archivo, "Arial Narrow", sans-serif`; if ("fontStretch" in x) x.fontStretch = narrow ? "extra-condensed" : "normal"; };
+  const fit = (text, w, max, min) => { let size = max; do { font(900, size); if (x.measureText(text).width <= w) break; size -= 4; } while (size > min); return size; };
+  const wrap = (text, w, max) => { const words = text.split(/\s+/), lines = []; let line = ""; for (const wd of words) { const t = line ? line + " " + wd : wd; if (x.measureText(t).width > w && line) { lines.push(line); line = wd; } else line = t; } if (line) lines.push(line); return lines.slice(0, max); };
+  const M = 80;
+  x.fillStyle = C.paper; x.fillRect(0, 0, W, H);
+  x.fillStyle = C.ink; font(900, 46); x.textBaseline = "alphabetic"; x.fillText("PLATINUM PLANNER", M, 112);
+  x.fillRect(M, 136, W - M * 2, 5); x.fillRect(M, 150, W - M * 2, 2);
+  font(700, 26, false); x.fillStyle = C.muted; x.textAlign = "right"; x.fillText(dayMonth(Date.now()).toUpperCase(), W - M, 112); x.textAlign = "left";
+
+  let file = "platinum-planner", stamp = [W - 210, H - 88, "HALL OF FAME"];
+  if (kind === "player") {
+    const u = state.user, e = u.trophySummary?.earnedTrophies || {}, lvl = u.trophySummary?.level;
+    file += "-" + u.onlineId;
+    const size = fit(u.onlineId.toUpperCase(), W - M * 2, 210, 80);
+    x.fillStyle = C.ink; font(900, size); x.fillText(u.onlineId.toUpperCase(), M - 4, 200 + size * 0.85);
+    let y = 230 + size * 0.85;
+    font(700, 34, false); x.fillStyle = C.muted; x.fillText(`LEVEL ${lvl ?? "?"}  ·  ${fmt(state.titles?.length || 0)} GAMES`, M, y + 20);
+    y += 90;
+    x.fillStyle = C.ink; x.fillRect(M, y, W - M * 2, 4); y += 20;
+    const rows = [["Platinum", e.platinum, "#7fa6bf"], ["Gold", e.gold, "#c99a1e"], ["Silver", e.silver, "#9ca3ab"], ["Bronze", e.bronze, "#b5703f"]];
+    for (const [label, n, col] of rows) {
+      font(900, label === "Platinum" ? 180 : 110); x.fillStyle = label === "Platinum" ? C.red : C.ink;
+      const h = label === "Platinum" ? 170 : 104;
+      x.textAlign = "right"; x.fillText(fmt(n || 0), M + 470, y + h); x.textAlign = "left";
+      x.save(); x.translate(M + 510, y + h - 30); x.rotate(Math.PI / 4); x.fillStyle = col; x.fillRect(-14, -14, 28, 28); x.restore();
+      font(700, 44, false); x.fillStyle = C.ink; x.fillText(label.toUpperCase(), M + 560, y + h - 14);
+      y += h + 24; x.fillStyle = C.hair; x.fillRect(M, y - 10, W - M * 2, 2);
+    }
+    const rare = state.rarest?.[0];
+    if (rare) {
+      y += 30; font(700, 26, false); x.fillStyle = C.muted; x.fillText("RAREST TROPHY", M, y);
+      font(900, 96); x.fillStyle = C.red; x.fillText(`${rateNum(parseFloat(rare.rate))}%`, M, y + 96);
+      const wpct = x.measureText(`${rateNum(parseFloat(rare.rate))}%`).width;
+      font(700, 38, false); x.fillStyle = C.ink; x.fillText(wrap(rare.name, W - M * 2 - wpct - 40, 1)[0] || "", M + wpct + 36, y + 50);
+      font(400, 28, false); x.fillStyle = C.muted; x.fillText(wrap(rare.game, W - M * 2 - wpct - 40, 1)[0] || "", M + wpct + 36, y + 92);
+    }
+  } else {
+    const t = state.title, notes = getNotes(t), all = state.trophies.filter((z) => z.trophyType !== "platinum" && (z.trophyGroupId || "default") === "default");
+    const got = all.filter((z) => z.earned).length, pct = all.length ? Math.round((got / all.length) * 100) : 0;
+    const plat = state.trophies.find((z) => z.trophyType === "platinum");
+    file += "-" + t.trophyTitleName;
+    font(900, 120); let lines = wrap(t.trophyTitleName.toUpperCase(), W - M * 2, 3);
+    if (lines.length === 3) { font(900, 92); lines = wrap(t.trophyTitleName.toUpperCase(), W - M * 2, 3); }
+    const lh = lines.length === 3 ? 84 : 110;
+    x.fillStyle = C.ink; lines.forEach((l, i) => x.fillText(l, M - 3, 290 + i * lh));
+    let y = 290 + (lines.length - 1) * lh + 70;
+    font(900, 300); x.fillStyle = plat?.earned ? "#7fa6bf" : C.red; x.fillText(`${pct}`, M - 8, y + 250);
+    const w = x.measureText(`${pct}`).width; font(900, 110); x.fillText("%", M + w, y + 250);
+    font(700, 40, false); x.fillStyle = C.ink; x.fillText(`${got} of ${all.length} trophies`, M + w + 120, y + 170);
+    font(400, 30, false); x.fillStyle = C.muted; x.fillText(plat?.earned ? "Platinum earned" : plat ? outlookLabel(earnedRate(plat)).label + " platinum" : "No platinum", M + w + 120, y + 220);
+    y += 300;
+    x.fillStyle = C.hair; x.fillRect(M, y, W - M * 2, 16); x.fillStyle = C.red; x.fillRect(M, y, (W - M * 2) * pct / 100, 16);
+    y += 80;
+    for (const tier of TIERS) {
+      const inT = all.filter((z) => tierFor(easeScore(z, notes[z.trophyId]?.difficulty)).id === tier.id), left = inT.filter((z) => !z.earned).length;
+      if (!inT.length) continue;
+      font(700, 36, false); x.fillStyle = tier.id === "ultra" ? C.red : C.ink; x.fillText(tier.label.toUpperCase(), M, y);
+      font(400, 30, false); x.fillStyle = C.muted; x.textAlign = "right"; x.fillText(`${left} left of ${inT.length}`, W - M, y); x.textAlign = "left";
+      for (let i = 0; i < inT.length && i < 40; i++) { x.fillStyle = i < inT.length - left ? (tier.id === "ultra" ? C.red : C.ink) : C.hair; x.fillRect(M + i * 23, y + 18, 15, 30); }
+      y += 92;
+    }
+    stamp[2] = plat?.earned ? "PLATINUM" : "IN PROGRESS";
+  }
+  // the stamp
+  x.save(); x.translate(stamp[0], stamp[1]); x.rotate(-0.1); x.scale(0.8, 0.8);
+  x.strokeStyle = C.red; x.lineWidth = 6; x.strokeRect(-160, -54, 320, 108);
+  font(900, 54); x.fillStyle = C.red; x.textAlign = "center"; x.fillText(stamp[2], 0, 16);
+  x.restore(); x.textAlign = "left";
+  font(700, 26, false); x.fillStyle = C.muted; x.fillText("platinumtrophyguide.vercel.app", M, H - 70);
+
+  const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+  const f = new File([blob], file.replace(/[^\w-]+/g, "-").toLowerCase() + ".png", { type: "image/png" });
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (err) { if (err.name === "AbortError") return; } }
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(f), download: f.name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast("Image saved");
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts
+// ---------------------------------------------------------------------------
+const KEYS = [["/", "Search"], ["J / K", "Next / previous trophy or game"], ["P", "Pin the selected trophy"], ["N", "Note on the selected trophy"], ["M", "Mark it missable"], ["B", "Back to the games list"], ["?", "Show or hide this list"]];
+function toggleKeys(force) {
+  let el = document.getElementById("keys");
+  if (el && force !== true) { el.remove(); return; }
+  if (el) return;
+  el = document.createElement("div");
+  el.id = "keys"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Keyboard shortcuts");
+  el.innerHTML = `<h2>Shortcuts</h2><dl>${KEYS.map(([k, l]) => `<div><dt><kbd>${k}</kbd></dt><dd>${l}</dd></div>`).join("")}</dl><button class="btn bare" id="keysClose">Close</button>`;
+  document.body.append(el);
+  document.getElementById("keysClose").onclick = () => el.remove();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tgt = e.target;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName) || tgt.isContentEditable) { if (e.key === "Escape") tgt.blur(); return; }
+  const k = e.key.toLowerCase();
+  if (e.key === "Escape") document.getElementById("keys")?.remove();
+  else if (e.key === "?") toggleKeys();
+  else if (e.key === "/") {
+    const f = document.getElementById("tq") || document.getElementById("gameSearch") || document.getElementById("landName") || (!topSearch.hidden && document.getElementById("topName"));
+    if (f) { e.preventDefault(); f.focus(); }
+  } else if (k === "j" || k === "k") {
+    const rows = [...app.querySelectorAll(".trophy, .grow-row")];
+    if (!rows.length) return;
+    e.preventDefault();
+    const cur = rows.indexOf(document.activeElement?.closest?.(".trophy, .grow-row"));
+    const el = rows[Math.max(0, Math.min(rows.length - 1, cur < 0 ? 0 : cur + (k === "j" ? 1 : -1)))];
+    if (el.classList.contains("trophy")) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" });
+  } else if (k === "p" || k === "n" || k === "m") {
+    const row = document.activeElement?.closest?.(".trophy");
+    if (row) { e.preventDefault(); row.querySelector(`[data-act="${{ p: "pin", n: "note", m: "missable" }[k]}"]`)?.click(); }
+  } else if (k === "b" && state.title && document.getElementById("backBtn")) showPlayer();
+});
 
 // ---------------------------------------------------------------------------
 // Start

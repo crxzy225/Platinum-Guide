@@ -27,6 +27,9 @@ Sony has no official trophy API for outside apps. `lib/psn.js` uses the same uno
 | `api/titles?accountId=` | every game with trophies |
 | `api/trophies?accountId=&game=&svc=` | a game's trophies merged with what the player earned, plus DLC groups |
 | `api/rarest?accountId=` | rarest earned trophies across the 12 most recent games |
+| `api/earned?accountId=&games=ID:5,ID:4` | earned trophies (type, rarity, date) for up to 40 games; used by the platinum cabinet and year wrapped |
+
+Trophy endpoints accept `&lang=fr-FR` etc. for trophy names in another language.
 | `api/ping` | lets the page know live search is available |
 
 **Upkeep:** the NPSSO expires after about 2 months. Get a fresh one from https://ca.account.sony.com/api/v1/ssocookie while signed in to the spare account, then update `PSN_NPSSO` in Vercel → Settings → Environment Variables and redeploy.

@@ -44,6 +44,7 @@ export function sortTrophies(trophies, mode, notes = {}) {
     }
     case "nearly":
       return list.sort((a, b) => (progressOf(b)?.pct ?? -1) - (progressOf(a)?.pct ?? -1) || ease(b) - ease(a));
+    case "value": return list.sort((a, b) => valueScore(b, notes[b.trophyId]?.difficulty) - valueScore(a, notes[a.trophyId]?.difficulty) || byId(a, b));
     case "type": return list.sort((a, b) => TYPE_ORDER[a.trophyType] - TYPE_ORDER[b.trophyType] || ease(b) - ease(a));
     default: return list.sort(byId);
   }
@@ -77,3 +78,37 @@ export const PROGRESS_BANDS = [
   { id: "p0", min: 0, label: "Just started", hint: "under 25% done", cls: "pb-0" },
 ];
 export const bandFor = (pct) => PROGRESS_BANDS.find((b) => pct >= b.min);
+
+// ---------------------------------------------------------------------------
+// Trophy tags, guessed from the trophy's name and description.
+// ---------------------------------------------------------------------------
+export const TAGS = [
+  { id: "online", label: "Online", re: /\bonline\b|multiplayer|\bpvp\b|\branked\b|\bco-?op\b|\blobby\b|leaderboard|\bclan\b|\bversus\b|other players/i },
+  { id: "collectible", label: "Collectible", re: /\bcollect(ible|ibles)?\b|\bfind (all|every)\b|\b(all|every) (the )?\d* ?\w* ?(collectibles|records|notes|relics|chests|secrets|documents|lanterns|feathers|shards|outfits|photos|cards)\b|\bfill (the )?(whole )?(journal|codex|compendium|bestiary)/i },
+  { id: "difficulty", label: "Difficulty", re: /\b(hard|hardest|nightmare|veteran|expert|insane|legendary|grounded|survivor|crushing|master) (mode|difficulty)\b|\bon (hard|nightmare|veteran|expert|legendary|grounded|crushing)\b|without (dying|fainting|taking (any )?damage|being (hit|seen|detected))|\bno damage\b|\bdeathless\b|\bs-?rank\b|\bpermadeath\b|\bunder \d+ (minutes|seconds)/i },
+  { id: "grind", label: "Grind", re: /\b\d{3,}\b|\b\d{1,3},\d{3}\b|\b(reach|hit) (level|rank) \d+|\bmax(imum|ed)? (out|level|rank|friendship)\b|\bfully upgrade|\b(all|every) (upgrades|skills|weapons|outfits|deliveries)\b|\bplay for \d+ hours|\b5 stars on (every|\d+)/i },
+  { id: "story", label: "Story", re: /\b(complete|finish|beat) (the )?(story|game|prologue|campaign|episode|chapter \d+|act \w+)\b|\bchapter \d+\b|\bending\b|\bcredits\b/i },
+];
+export const tagsFor = (t) => TAGS.filter((g) => g.re.test(`${t.trophyName || ""}. ${t.trophyDetail || ""}`)).map((g) => g.id);
+export const tagLabel = (id) => TAGS.find((g) => g.id === id)?.label || id;
+
+/** "Best value": trophy points weighted by how easy it is. Cheap golds float up. */
+export const valueScore = (t, difficulty) => (POINTS[t.trophyType] || 0) * Math.max(easeScore(t, difficulty), 0.5);
+
+/** Pace from the dates a player earned trophies in one game, or null if too little to go on. */
+export function paceFor(trophies, now = Date.now()) {
+  const dates = trophies.filter((t) => t.earned && t.earnedDateTime).map((t) => Date.parse(t.earnedDateTime)).filter(Number.isFinite).sort((a, b) => a - b);
+  const left = trophies.filter((t) => !t.earned && t.trophyType !== "platinum" && (t.trophyGroupId || "default") === "default").length;
+  if (dates.length < 3 || !left) return null;
+  const first = dates[0], last = dates[dates.length - 1];
+  const days = Math.max(1, (last - first) / 864e5);
+  const perDay = dates.length / days;
+  const idle = (now - last) / 864e5;
+  return { left, last, perDay, paused: idle > 45, eta: now + (left / perDay) * 864e5 };
+}
+
+/** Trophy points needed per PSN level (the system used since 2020). */
+export const pointsPerLevel = (level) => (level < 100 ? 60 : level < 200 ? 90 : 450 * Math.floor(level / 100 - 1));
+
+/** Same game, different platform version ("stack"). */
+export const stackKey = (name = "") => name.toLowerCase().replace(/[™®©]/g, "").replace(/\((ps4|ps5|ps3|ps vita|playstation ?\d)\)|\b(ps4|ps5)( (&|and) (ps4|ps5))?\s*$/g, "").replace(/\btrophies\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();

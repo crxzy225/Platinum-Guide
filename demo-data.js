@@ -73,3 +73,8 @@ export const DEMO_TROPHIES = {
     t(14, "gold", "Perfect Record", "5 stars on every delivery.", 1.9),
   ],
 };
+
+// Give the sample's earned trophies dates, so pace, the diary and the year in review have something to show.
+Object.values(DEMO_TROPHIES).forEach((list, g) => list.forEach((t, i) => {
+  if (t.earned) t.earnedDateTime = new Date(Date.UTC(2026, 2 + g * 4, 2 + i * 3, 19 + (i % 3), 10 * (i % 5))).toISOString();
+}));
