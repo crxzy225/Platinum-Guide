@@ -127,6 +127,14 @@ function guideLinks(game, trophy) {
     ["PlayStationTrophies", g("playstationtrophies.org")],
   ];
 }
+// Rarity as a human number: big numeral, "1 in N players", 20-tick population strip.
+const rateNum = (r) => (r < 10 ? (Math.round(r * 10) / 10).toFixed(1) : String(Math.round(r)));
+function oneIn(r) {
+  if (r <= 0) return "almost nobody";
+  if (r >= 50) return `${Math.round(r / 10)} in 10 players`;
+  return `1 in ${fmt(Math.round(100 / r))} players`;
+}
+const popStrip = (r) => { const on = r > 0 ? Math.max(1, Math.round(r / 5)) : 0; return `<div class="pop" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => `<i${i < on ? ' class="on"' : ""}></i>`).join("")}</div>`; };
 const roadmapUrl = (game) => `https://www.google.com/search?q=${encodeURIComponent(`${game} trophy guide roadmap`)}`;
 
 // ---------------------------------------------------------------------------
@@ -166,25 +174,36 @@ function showLanding(prefill = "", error = "") {
   topSearch.hidden = true;
   setUrl();
   document.title = "Platinum Planner";
+  const demoGame = DEMO_TITLES[0];
+  const spec = sortTrophies(DEMO_TROPHIES[demoGame.npCommunicationId].filter((t) => t.trophyType !== "platinum"), "easiest");
+  const rows = [0, Math.floor(spec.length / 3), Math.floor((spec.length * 2) / 3), spec.length - 1].map((i) => spec[i]);
   app.innerHTML = `
-    <section class="landing">
-      <h1>Every trophy, easiest first.</h1>
-      <p class="lead">Look up any PlayStation player to see their games, the trophies they still need sorted from easiest to hardest, and a guide for each one.</p>
-      ${LIVE ? `
-      <form class="bigsearch" id="landSearch" role="search">
-        <label class="sr" for="landName">PSN username</label>
-        <input id="landName" placeholder="PSN username" value="${esc(prefill)}" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
-        <button class="btn primary">Search</button>
-      </form>
-      <p class="form-error" id="landErr">${esc(error)}</p>
-      <span class="privacy">${icon("lock")} Searches aren't saved. The player's trophy list needs to be public.</span>`
-      : `<p class="panel notice">Player search runs on <a href="${LIVE_SITE}">${LIVE_SITE.replace("https://", "").replace(/\/$/, "")}</a>. You can still try the sample games here.</p>`}
-      <div class="how">
-        <div class="panel"><div class="metals"><i class="m-bronze"></i><i class="m-silver"></i><i class="m-gold"></i></div><b>Easiest first</b><p>Trophies grouped into quick wins, steady progress, challenging and ultra rare, by how many players have them.</p></div>
-        <div class="panel"><div class="metals"><i class="m-platinum"></i></div><b>Closest to platinum</b><p>See which games you're nearest to finishing, with progress bars, points and missable warnings.</p></div>
-        <div class="panel"><div class="metals"><i class="m-gold"></i><i class="m-platinum"></i></div><b>Plan it your way</b><p>Pin a focus list, rate difficulty yourself, add notes, compare with a friend or print a checklist.</p></div>
+    <section class="home landing">
+      <div>
+        <h1><span>Every</span><span>trophy,</span><span class="out">easiest</span><span><em>first.</em></span></h1>
+        <p class="lead">Look up any PlayStation player. See the trophies they still need, ranked by how many people actually got them, with a guide for each one.</p>
+        ${LIVE ? `
+        <form id="landSearch" role="search">
+          <label class="sr" for="landName">PSN username</label>
+          <input class="line-input" id="landName" placeholder="PSN username" value="${esc(prefill)}" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+          <button class="btn ink">Search</button>
+        </form>
+        <p class="form-error" id="landErr" role="alert">${esc(error)}</p>
+        <span class="privacy">${icon("lock")} Searches aren't saved. The player's trophy list needs to be public.</span>`
+        : `<p class="offline-note">Player search runs on <a href="${LIVE_SITE}">${LIVE_SITE.replace("https://", "").replace(/\/$/, "")}</a>. You can still try the sample games here.</p>`}
       </div>
-      <a class="btn quiet" href="?demo=1" id="tryDemo">Try it with sample games</a>
+      <figure class="specimen" aria-label="Example from a sample game: trophies listed easiest first">
+        <div class="cap"><span>Specimen</span><span>${esc(demoGame.trophyTitleName)}</span></div>
+        ${rows.map((t) => { const r = earnedRate(t); return `<div class="row ${r < 5 ? "ultra" : ""}"><div class="num">${rateNum(r)}<small>%</small></div><div><b>${esc(t.trophyName)}</b><span>${oneIn(r)} · ${t.trophyType}</span></div></div>`; }).join("")}
+        <span class="annot a1" aria-hidden="true">The big number is the share of players who have it</span>
+        <span class="annot a2" aria-hidden="true">Red means ultra rare: under 5%</span>
+      </figure>
+      <ol class="notes">
+        <li><b>Easiest first</b><p>Trophies fall into quick wins, steady progress, challenging and ultra rare, by how many players earned them. Rate one yourself and the order follows you.</p></li>
+        <li><b>Closest to platinum</b><p>Your games ranked by how near you are to finishing, with PS5 progress counters, points and missable warnings.</p></li>
+        <li><b>Plan it your way</b><p>Pin a focus list, write notes, compare with a friend, or print the lot as a checklist to tick off on paper.</p></li>
+      </ol>
+      <div class="demo-line"><a class="btn" href="?demo=1" id="tryDemo">Try it with sample games</a><span class="muted">Two made-up games. Nothing to sign in to.</span></div>
     </section>`;
   const f = document.getElementById("landSearch");
   if (f) {
@@ -211,13 +230,12 @@ function startDemo() {
 
 function showLoading(kind) {
   topSearch.hidden = !LIVE;
+  const rows = (n) => `<div class="skel" style="height:56px;margin:12px 0"></div>`.repeat(n);
   app.innerHTML = kind === "player"
-    ? `<div class="panel profile"><div class="avatar skel"></div><div style="flex:1"><div class="skel skel-line" style="width:40%;height:28px"></div><div class="skel skel-line" style="width:60%"></div></div></div>
-       <div class="section-head"><div class="skel skel-line" style="width:120px;height:24px"></div></div>
-       <div class="games">${'<div class="skel skel-game"></div>'.repeat(6)}</div>`
-    : `<div class="game-hero"><div class="skel" style="width:88px;height:88px;border-radius:14px"></div><div><div class="skel skel-line" style="width:70%;height:30px"></div><div class="skel skel-line" style="width:45%"></div></div></div>
-       <div class="cards">${'<div class="panel card"><div class="skel skel-line"></div><div class="skel skel-line" style="width:70%"></div></div>'.repeat(2)}</div>
-       ${'<div class="panel trophy"><div class="skel" style="width:52px;height:52px"></div><div><div class="skel skel-line" style="width:50%"></div><div class="skel skel-line" style="width:80%"></div></div></div>'.repeat(5)}`;
+    ? `<section class="masthead"><div class="pic skel"></div><div><div class="skel" style="height:64px;width:min(420px,70%)"></div><div class="skel skel-line" style="width:40%"></div></div></section>
+       <div class="kicker"><div class="skel" style="height:40px;width:220px"></div></div>${rows(6)}`
+    : `<section class="masthead game"><div class="pic skel"></div><div><div class="skel" style="height:56px;width:70%"></div><div class="skel skel-line" style="width:45%"></div></div></section>
+       <div style="margin-top:28px">${rows(6)}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,37 +257,38 @@ async function showPlayer() {
   const v = state.view;
   v.homeSort ||= "recent";
 
+  const total = e ? e.platinum + e.gold + e.silver + e.bronze : 0;
+  const metals = [["platinum", "Platinum"], ["gold", "Gold"], ["silver", "Silver"], ["bronze", "Bronze"]];
   app.innerHTML = `
-    <section class="panel profile">
-      ${u.avatarUrl ? `<img class="avatar" src="${esc(u.avatarUrl)}" alt="" />` : `<span class="avatar">${icon("user")}</span>`}
+    <section class="masthead profile">
+      ${u.avatarUrl ? `<img class="pic" src="${esc(u.avatarUrl)}" alt="" />` : `<span class="pic">${icon("user")}</span>`}
       <div>
         <h1>${esc(u.onlineId)}</h1>
-        ${s ? `<div class="level">Level ${esc(s.level)} · ${fmt(titles.length)} games${isDemo() ? " · sample data" : ""}</div>` : ""}
-        ${e ? `<div class="counts" aria-label="Trophies earned">
-          <span title="Platinum"><i class="dot platinum"></i>${fmt(e.platinum)}</span><span title="Gold"><i class="dot gold"></i>${fmt(e.gold)}</span>
-          <span title="Silver"><i class="dot silver"></i>${fmt(e.silver)}</span><span title="Bronze"><i class="dot bronze"></i>${fmt(e.bronze)}</span></div>` : ""}
+        <div class="sub">${s ? `<span>Level <b>${esc(s.level)}</b></span>` : ""}<span><b>${fmt(titles.length)}</b> games</span>${total ? `<span><b>${fmt(total)}</b> trophies</span>` : ""}${isDemo() ? "<span>Sample data</span>" : ""}</div>
       </div>
-      ${isDemo() ? "" : `<div class="actions"><button class="icon-btn" id="shareProfile" title="Copy link to this profile" aria-label="Copy link to this profile">${icon("link")}</button></div>`}
+      ${isDemo() ? "" : `<div class="tools"><button class="icon-btn" id="shareProfile" title="Copy link to this profile" aria-label="Copy link to this profile">${icon("link")}</button></div>`}
     </section>
+    ${total ? `<div class="metal-strip" aria-hidden="true">${metals.map(([k]) => e[k] ? `<span style="width:${(e[k] / total) * 100}%;background:var(--${k})"></span>` : "").join("")}</div>
+      <div class="metal-key" aria-label="Trophies earned">${metals.map(([k, l]) => `<span><i class="dot ${k}"></i><b>${fmt(e[k])}</b> ${l}</span>`).join("")}</div>` : ""}
 
-    <div class="section-head"><h2>Rarest trophies</h2><span class="muted" style="font-size:14px">from recent games</span></div>
-    <div class="shelf" id="rarest">${'<div class="panel rare"><div class="skel" style="width:44px;height:44px"></div><div><div class="skel skel-line"></div><div class="skel skel-line" style="width:60%"></div></div></div>'.repeat(4)}</div>
+    <div class="kicker"><h2>Hall of fame</h2><p>The rarest trophies from the 12 most recent games</p></div>
+    <div class="fame" id="rarest">${'<div class="skel-cell"><div class="skel" style="height:40px;width:50%"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:60%"></div></div>'.repeat(4)}</div>
 
-    <div class="section-head"><h2>Games</h2></div>
-    <div class="toolbar">
-      <div class="seg" role="group" aria-label="Sort games">
+    <div class="kicker"><h2>Games</h2><p>Tap one to plan it</p></div>
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Sort games">
         ${[["recent", "Recent"], ["closest", "Closest to platinum"], ["progress", "Progress"], ["az", "A–Z"]].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${v.homeSort === k}">${l}</button>`).join("")}
       </div>
+      <div class="line2">
+        <input class="field grow" id="gameSearch" type="search" placeholder="Search games" value="${esc(v.gameQ || "")}" aria-label="Search games" />
+        <select class="field" id="platSel" aria-label="Platform">
+          ${[["All", "All platforms"], ["PS5", "PS5"], ["PS4", "PS4"], ["PS3", "PS3"], ["PSVITA", "Vita"]].map(([k, l]) => `<option value="${k}" ${v.platform === k ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <button class="tick" id="platOnly" aria-pressed="${!!v.platOnly}">Has platinum</button>
+        <button class="tick" id="hideDone" aria-pressed="${!!v.hideDone}">Hide finished</button>
+      </div>
     </div>
-    <div class="toolbar">
-      <input class="field grow" id="gameSearch" type="search" placeholder="Search games" value="${esc(v.gameQ || "")}" aria-label="Search games" />
-      <select class="field" id="platSel" aria-label="Platform">
-        ${[["All", "All platforms"], ["PS5", "PS5"], ["PS4", "PS4"], ["PS3", "PS3"], ["PSVITA", "Vita"]].map(([k, l]) => `<option value="${k}" ${v.platform === k ? "selected" : ""}>${l}</option>`).join("")}
-      </select>
-      <button class="chip" id="platOnly" aria-pressed="${!!v.platOnly}">Has platinum</button>
-      <button class="chip" id="hideDone" aria-pressed="${!!v.hideDone}">Hide finished</button>
-    </div>
-    <div class="games" id="games"></div>`;
+    <div class="ledger" id="games"></div>`;
 
   const draw = () => {
     const q = (v.gameQ || "").toLowerCase(), plat = v.platform || "All";
@@ -278,19 +297,22 @@ async function showPlayer() {
     if (v.homeSort === "closest") list = [...list].sort((a, b) => chaseKey(a) - chaseKey(b));
     if (v.homeSort === "progress") list = [...list].sort((a, b) => (isDone(a) - isDone(b)) || b.progress - a.progress);
     if (v.homeSort === "az") list = [...list].sort((a, b) => a.trophyTitleName.localeCompare(b.trophyTitleName));
-    document.getElementById("games").innerHTML = list.slice(0, v.gameLimit || 60).map((t) => {
-      const left = trophiesLeft(t), done = isDone(t);
-      return `<a class="panel game" href="#${esc(t.npCommunicationId)}" data-id="${esc(t.npCommunicationId)}">
+    const lim = v.gameLimit || 60;
+    document.getElementById("games").innerHTML = list.slice(0, lim).map((t) => {
+      const left = trophiesLeft(t), done = isDone(t), pe = platEarned(t);
+      const close = hasPlat(t) && !done && left != null && left > 0 && left <= 3;
+      return `<a class="grow-row game" href="#${esc(t.npCommunicationId)}" data-id="${esc(t.npCommunicationId)}">
+        <div class="left ${pe ? "plat" : ""}"><b>${pe ? "Plat" : `${t.progress}<small>%</small>`}</b></div>
         ${img(t.trophyTitleIconUrl)}
         <div>
           <div class="name">${esc(t.trophyTitleName)}</div>
           <div class="meta"><span>${esc((t.trophyTitlePlatform || "").replace(",", " · "))}</span>
-            <span>${platEarned(t) ? `<span class="plat-badge">Platinum</span>` : left == null ? `${t.progress}%` : left === 0 ? "Complete" : `${left} left`}</span></div>
-          <div class="bar ${done ? "done" : ""}"><span style="width:${t.progress}%"></span></div>
+            ${close ? `<span class="close">${left} to platinum</span>` : `<span>${pe ? "Platinum earned" : left == null ? "" : left === 0 ? "Complete" : `${left} left`}</span>`}</div>
         </div>
+        <div class="rail ${done ? "done" : ""}" aria-hidden="true"><span style="width:${t.progress}%"></span></div>
       </a>`;
-    }).join("") + (list.length > (v.gameLimit || 60) ? `<button class="btn" id="more" style="grid-column:1/-1">Show ${fmt(list.length - (v.gameLimit || 60))} more</button>` : "")
-      || `<p class="empty" style="grid-column:1/-1">No games match.</p>`;
+    }).join("") + (list.length > lim ? `<div class="more-row"><button class="btn" id="more">Show ${fmt(list.length - lim)} more</button></div>` : "")
+      || `<p class="empty">No games match.</p>`;
     const more = document.getElementById("more");
     if (more) more.onclick = () => { v.gameLimit = (v.gameLimit || 60) + 120; draw(); };
   };
@@ -324,12 +346,12 @@ async function loadRarest() {
     } else list = (await api.rarest(state.user.accountId)).trophies;
   } catch { list = []; }
   if (!document.body.contains(el)) return;
-  el.innerHTML = list.length ? list.map((t) => `
-    <div class="panel rare" title="${esc(t.detail || "")}">
-      ${t.icon ? img(t.icon) : `<span class="ph" style="display:grid;place-items:center"><i class="dot ${esc(t.type)}" style="width:18px;height:18px"></i></span>`}
-      <div><div class="n">${esc(t.name)}</div><div class="g">${esc(t.game)}</div>
-      <div class="r ${tierFor(parseFloat(t.rate)).cls}">${esc(t.rate)}%</div></div>
-    </div>`).join("") : `<p class="muted" style="margin:0">No earned trophies to show yet.</p>`;
+  el.innerHTML = list.length ? list.map((t, i) => `
+    <div class="rare" title="${esc(t.detail || "")}">
+      ${i === 0 ? `<span class="label">Rarest of all</span>` : ""}
+      <div class="pct">${rateNum(parseFloat(t.rate))}<small>%</small></div>
+      <div><div class="n">${esc(t.name)}</div><div class="g"><i class="dot ${esc(t.type)}"></i>${esc(t.game)}</div></div>
+    </div>`).join("") : `<p class="empty">No earned trophies to show yet.</p>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,10 +405,10 @@ function renderGame() {
   list = sortTrophies(list, v.sort, notes);
 
   const section = (label, hint, cls, items) => items.length
-    ? `<section class="tier"><h3 class="${cls}">${label} <small>${items.length} · ${hint}</small></h3>${items.map((t) => trophyCard(t, notes)).join("")}</section>` : "";
+    ? `<section class="tier"><div class="tier-head ${cls}"><h3>${label}<sup>${items.length}</sup></h3><p>${hint}</p></div>${items.map((t) => trophyCard(t, notes)).join("")}</section>` : "";
   let body;
   if (!list.length) body = `<p class="empty">${remaining.length ? "Nothing matches these filters." : "Every trophy here is earned. Nice work."}</p>`;
-  else if (v.sort === "easiest") body = TIERS.map((tier) => section(tier.label, tier.hint, tier.cls, list.filter((t) => tierFor(easeScore(t, notes[t.trophyId]?.difficulty)).id === tier.id))).join("");
+  else if (v.sort === "easiest") body = TIERS.map((tier) => section(tier.label, tier.hint, tier.id === "ultra" ? "ultra" : "", list.filter((t) => tierFor(easeScore(t, notes[t.trophyId]?.difficulty)).id === tier.id))).join("");
   else if (v.sort === "nearly") {
     const tracked = list.filter((t) => progressOf(t)), other = list.filter((t) => !progressOf(t));
     body = PROGRESS_BANDS.map((b) => section(b.label, b.hint, `${b.cls}-text`, tracked.filter((t) => bandFor(progressOf(t).pct).id === b.id))).join("")
@@ -394,65 +416,69 @@ function renderGame() {
   } else body = list.map((t) => trophyCard(t, notes)).join("");
 
   app.innerHTML = `
-    <div class="crumbs">
-      <a class="btn quiet" href="./" id="backBtn" style="padding-left:4px">${icon("back")} ${esc(state.user.onlineId)}'s games</a>
-      <span>
+    <div class="back">
+      <a class="btn bare" href="./" id="backBtn">${icon("back")} ${esc(state.user.onlineId)}'s games</a>
+      <span class="tools">
         ${isDemo() ? "" : `<button class="icon-btn" id="shareGame" title="Copy link to this game" aria-label="Copy link to this game">${icon("link")}</button>`}
         <button class="icon-btn" id="printBtn" title="Print a checklist" aria-label="Print a checklist">${icon("print")}</button>
       </span>
     </div>
-    <section class="game-hero">
-      ${img(title.trophyTitleIconUrl)}
-      <div>
-        <h1>${esc(title.trophyTitleName)}</h1>
-        <div class="stats">
-          <span><b>${earned}/${rest.length}</b>trophies</span>
-          <span><b>${fmt(ptsGot)}</b>of ${fmt(ptsAll)} points</span>
-          <span class="counts" style="margin:0;font-size:16px"><span><i class="dot gold"></i>${typeCount("gold")}</span><span><i class="dot silver"></i>${typeCount("silver")}</span><span><i class="dot bronze"></i>${typeCount("bronze")}</span></span>
-        </div>
-        <div class="bar bigbar ${pct === 100 ? "done" : ""}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
+    <section class="masthead game">
+      ${title.trophyTitleIconUrl ? `<img class="pic" src="${esc(title.trophyTitleIconUrl)}" alt="" />` : `<span class="pic">${icon("game")}</span>`}
+      <div><h1>${esc(title.trophyTitleName)}</h1></div>
+      <div class="scoreboard">
+        <span><b>${earned}/${rest.length}</b>trophies</span>
+        <span><b>${fmt(ptsGot)}</b>of ${fmt(ptsAll)} points</span>
+        <span class="types"><span title="Gold"><i class="dot gold"></i>${typeCount("gold")}</span><span title="Silver"><i class="dot silver"></i>${typeCount("silver")}</span><span title="Bronze"><i class="dot bronze"></i>${typeCount("bronze")}</span></span>
+        <div class="bar ${pct === 100 ? "done" : ""}" role="progressbar" aria-label="Trophies earned" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
       </div>
     </section>
 
-    <div class="cards">
-      ${plat ? `<div class="panel card">
-        <h3>Platinum <a href="${roadmapUrl(title.trophyTitleName)}" target="_blank" rel="noopener" style="font-weight:500">Roadmap</a></h3>
-        ${plat.earned ? `<div class="outlook-big" style="color:var(--platinum)">Earned</div>`
-          : `<div class="outlook-big ${look.cls}">${look.label}</div>
-             <div class="muted" style="font-size:14px;margin-top:6px">${earnedRate(plat)}% of players have it · ${ultraLeft ? `${ultraLeft} ultra-rare left` : "no ultra-rare left"}</div>
-             ${hardest ? `<div style="font-size:14px;margin-top:4px">Toughest left: <strong>${esc(shownName(hardest))}</strong> <span class="muted">(${earnedRate(hardest)}%)</span></div>` : ""}`}
-      </div>` : ""}
-      ${next.length ? `<div class="panel card">
-        <h3>Next up <button class="btn quiet" id="pickBtn" style="min-height:32px;padding:4px 8px">${icon("dice")} Pick one</button></h3>
-        <ol>${next.map((t) => `<li>${esc(shownName(t))} <span class="muted">· ${earnedRate(t)}%</span></li>`).join("")}</ol>
-      </div>` : ""}
-      ${missables.length ? `<div class="panel card warn">
-        <h3>${missables.length} missable ${missables.length > 1 ? "trophies" : "trophy"} left</h3>
-        <ul>${missables.map((t) => `<li>${esc(shownName(t))}</li>`).join("")}</ul>
-      </div>` : ""}
-    </div>
+    <div class="layout">
+      <aside class="plan" aria-label="Plan">
+        ${plat ? `<section>
+          <h3>Platinum verdict <a href="${roadmapUrl(title.trophyTitleName)}" target="_blank" rel="noopener">Roadmap</a></h3>
+          ${plat.earned ? `<div class="verdict earned">Earned</div>`
+            : `<div class="verdict ${look.cls}">${look.label}</div>
+               <p>${rateNum(earnedRate(plat))}% of players have it, about ${oneIn(earnedRate(plat))}. ${ultraLeft ? `${ultraLeft} ultra-rare left.` : "No ultra-rare left."}</p>
+               ${hardest ? `<p>Toughest left: <strong>${esc(shownName(hardest))}</strong> (${rateNum(earnedRate(hardest))}%)</p>` : ""}`}
+        </section>` : ""}
+        ${next.length ? `<section>
+          <h3>Next up <button class="btn bare" id="pickBtn">${icon("dice")} Pick one</button></h3>
+          <ol>${next.map((t) => `<li>${esc(shownName(t))} <span>${rateNum(earnedRate(t))}%</span></li>`).join("")}</ol>
+        </section>` : ""}
+        ${missables.length ? `<section class="miss">
+          <h3>${missables.length} missable ${missables.length > 1 ? "trophies" : "trophy"} left</h3>
+          <ul>${missables.map((t) => `<li>${esc(shownName(t))}</li>`).join("")}</ul>
+        </section>` : ""}
+      </aside>
 
-    <div class="sticky-tools">
-      <div class="toolbar" style="margin:0">
-        <div class="seg" role="group" aria-label="Order">
-          ${[["easiest", "Easiest"], ["nearly", "Nearly done"], ["recent", "Recently earned"], ["default", "Game order"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${v.sort === k}">${l}</button>`).join("")}
+      <div class="workbench">
+        <div class="controls">
+          <div class="line1">
+            <div class="tabs" role="group" aria-label="Order">
+              ${[["easiest", "Easiest"], ["nearly", "Nearly done"], ["recent", "Recently earned"], ["default", "Game order"]].map(([k, l]) => `<button data-view="${k}" aria-pressed="${v.sort === k}">${l}</button>`).join("")}
+            </div>
+          </div>
+          <div class="line2">
+            <input class="field grow" id="tq" type="search" placeholder="Search trophies and notes" value="${esc(v.q)}" aria-label="Search trophies" />
+            ${groupIds.length > 1 ? `<select class="field" id="groupSel" aria-label="Trophy group">
+              ${groupIds.map((id) => `<option value="${esc(id)}" ${v.group === id ? "selected" : ""}>${esc(groupName(id))}${id === "default" ? " (platinum)" : ""}</option>`).join("")}
+              <option value="all" ${v.group === "all" ? "selected" : ""}>Everything incl. DLC</option></select>` : ""}
+          </div>
+          <div class="ticks">
+            ${["bronze", "silver", "gold"].map((t) => `<button class="tick" data-type="${t}" aria-pressed="${v.types.has(t)}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
+            <button class="tick" id="hideEarned" aria-pressed="${v.hideEarned}">Hide earned</button>
+            <button class="tick" id="pinnedOnly" aria-pressed="${v.pinnedOnly}">Focus list</button>
+            <button class="tick" id="spoilers" aria-pressed="${v.spoilers}">Show spoilers</button>
+            ${!isDemo() && LIVE ? (cmp ? `<button class="tick" id="friendOnly" aria-pressed="${v.friendOnly}">Only ${esc(cmp.name)}'s</button>` : `<button class="tick" id="cmpOpen" aria-expanded="${!!state.cmpOpen}">Compare with a friend</button>`) : ""}
+          </div>
+          ${cmp ? `<div class="compare-row"><span>Comparing with <strong>${esc(cmp.name)}</strong>: ${(() => { const n = rest.filter((t) => cmp.earned.has(t.trophyId) && !t.earned).length; return `${n} ${n === 1 ? "trophy" : "trophies"} they have that you don't`; })()}.</span><button class="btn bare" id="cmpClear">Stop comparing</button></div>`
+            : state.cmpOpen ? `<form class="compare-row" id="cmpForm"><input class="line-input" id="cmpName" placeholder="Friend's PSN username" aria-label="Friend's PSN username" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" /><button class="btn">Compare</button><span id="cmpErr" class="form-error" role="alert" style="flex-basis:100%;margin:0"></span></form>` : ""}
         </div>
-        ${groupIds.length > 1 ? `<select class="field" id="groupSel" aria-label="Trophy group" style="min-height:40px;padding:6px 30px 6px 10px">
-          ${groupIds.map((id) => `<option value="${esc(id)}" ${v.group === id ? "selected" : ""}>${esc(groupName(id))}${id === "default" ? " (platinum)" : ""}</option>`).join("")}
-          <option value="all" ${v.group === "all" ? "selected" : ""}>Everything incl. DLC</option></select>` : ""}
-        <input class="field grow" id="tq" type="search" placeholder="Search trophies and notes" value="${esc(v.q)}" style="min-height:40px" aria-label="Search trophies" />
+        <div id="list">${body}</div>
       </div>
-      <div class="filters">
-        ${["bronze", "silver", "gold"].map((t) => `<button class="chip" data-type="${t}" aria-pressed="${v.types.has(t)}"><i class="dot ${t}"></i>${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}
-        <button class="chip" id="hideEarned" aria-pressed="${v.hideEarned}">Hide earned</button>
-        <button class="chip" id="pinnedOnly" aria-pressed="${v.pinnedOnly}">Focus list</button>
-        <button class="chip" id="spoilers" aria-pressed="${v.spoilers}">Show spoilers</button>
-        ${!isDemo() && LIVE ? (cmp ? `<button class="chip" id="friendOnly" aria-pressed="${v.friendOnly}">Only ${esc(cmp.name)}'s</button>` : `<button class="chip" id="cmpOpen" aria-expanded="${!!state.cmpOpen}">Compare…</button>`) : ""}
-      </div>
-      ${cmp ? `<div class="compare-row"><span>Comparing with <strong>${esc(cmp.name)}</strong>: ${(() => { const n = rest.filter((t) => cmp.earned.has(t.trophyId) && !t.earned).length; return `${n} ${n === 1 ? "trophy" : "trophies"} they have that you don't`; })()}.</span><button class="btn quiet" id="cmpClear" style="min-height:32px">Stop</button></div>`
-        : state.cmpOpen ? `<form class="compare-row" id="cmpForm"><input class="field" id="cmpName" placeholder="Friend's PSN username" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-height:40px" /><button class="btn">Compare</button><span id="cmpErr" class="form-error" style="flex-basis:100%"></span></form>` : ""}
-    </div>
-    <div id="list">${body}</div>`;
+    </div>`;
   bindGame();
   if (state.highlight != null) {
     const el = document.querySelector(`.trophy[data-id="${state.highlight}"]`);
@@ -467,7 +493,7 @@ function progressBar(t) {
   if (!pr) return "";
   const band = bandFor(pr.pct);
   return `<div class="tprog"><div class="tprog-bar"><span class="${band.cls}" style="width:${pr.pct}%"></span><i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i></div>
-    <div class="tprog-label"><strong style="color:var(--ink)">${fmt(pr.cur)} / ${fmt(pr.target)}</strong> · ${pr.pct}% · <span class="${band.cls}-text">${band.label}</span></div></div>`;
+    <div class="tprog-label"><strong>${fmt(pr.cur)} / ${fmt(pr.target)}</strong> · ${pr.pct}% · <span class="${band.cls}-text">${band.label}</span></div></div>`;
 }
 
 function trophyCard(t, notes) {
@@ -475,20 +501,22 @@ function trophyCard(t, notes) {
   const rate = earnedRate(t), tier = tierFor(rate), hide = masked(t), cmp = state.compare;
   const when = t.earned && t.earnedDateTime ? new Date(t.earnedDateTime).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   return `
-  <article class="panel trophy ${t.earned ? "earned" : ""} ${n.pinned ? "pinned" : ""}" data-id="${t.trophyId}">
-    <div class="ticon ${t.trophyType}" title="${t.trophyType}">${hide ? icon("hidden") : t.trophyIconUrl ? `<img src="${esc(t.trophyIconUrl)}" alt="" loading="lazy" decoding="async" />` : `<i class="dot ${t.trophyType}" style="width:18px;height:18px"></i>`}</div>
-    <div>
+  <article class="trow trophy ${tier.id === "ultra" ? "ultra" : ""} ${t.earned ? "earned" : ""} ${n.pinned ? "pinned" : ""}" data-id="${t.trophyId}">
+    <div class="rate"><b>${rateNum(rate)}<small>%</small></b>${popStrip(rate)}<span>${oneIn(rate)}</span></div>
+    <div class="ticon ${t.trophyType}" title="${t.trophyType}">${hide ? icon("hidden") : t.trophyIconUrl ? `<img src="${esc(t.trophyIconUrl)}" alt="" loading="lazy" decoding="async" />` : `<i class="dot ${t.trophyType}"></i>`}</div>
+    <div class="tmain">
       ${hide ? `<button class="reveal" data-act="reveal">Hidden trophy · tap to reveal</button>` : `<div class="tname">${esc(t.trophyName)}</div>`}
-      <div class="tline">
-        <span class="pill ${tier.cls}">${rate}% of players</span>
-        ${n.missable ? `<span class="pill miss">Missable</span>` : ""}
-        ${t.earned ? `<span class="muted">Earned${when ? " " + esc(when) : ""}</span>` : ""}
-        ${cmp ? (cmp.earned.has(t.trophyId) ? `<span class="pill friend">${esc(cmp.name)} has it</span>` : `<span class="muted">${esc(cmp.name)}: not yet</span>`) : ""}
-      </div>
       ${hide ? "" : `<div class="tdetail">${esc(t.trophyDetail)}</div>`}
+      <div class="tmeta">
+        <span class="type"><i class="dot ${t.trophyType}"></i>${t.trophyType}</span>
+        <span>${tier.label}</span>
+        ${n.missable ? `<span class="tag-miss">Missable</span>` : ""}
+        ${t.earned ? `<span class="sr">Earned${when ? " " + esc(when) : ""}</span>` : ""}
+        ${cmp ? (cmp.earned.has(t.trophyId) ? `<span class="tag-friend">${esc(cmp.name)} has it</span>` : `<span>${esc(cmp.name)}: not yet</span>`) : ""}
+      </div>
       ${progressBar(t)}
       ${n.note || state.editing === t.trophyId ? `<textarea class="note" data-act="notetext" rows="2" placeholder="Your note, e.g. do this in chapter 3" aria-label="Note">${esc(n.note || "")}</textarea>` : ""}
-      ${hide ? "" : `<div class="guides">Guides: ${guideLinks(state.title.trophyTitleName, t.trophyName).map(([name, u]) => `<a href="${u}" target="_blank" rel="noopener">${name}</a>`).join("")}</div>`}
+      ${hide ? "" : `<div class="guides"><span class="lbl">Guides</span>${guideLinks(state.title.trophyTitleName, t.trophyName).map(([name, u]) => `<a href="${u}" target="_blank" rel="noopener">${name}</a>`).join("")}</div>`}
     </div>
     <div class="tside">
       <select data-act="difficulty" aria-label="Your difficulty rating" title="Your own rating changes the order">
@@ -501,6 +529,7 @@ function trophyCard(t, notes) {
         <button class="icon-btn" data-act="missable" aria-pressed="${!!n.missable}" title="${n.missable ? "Not missable" : "Mark as missable"}" aria-label="Missable">${icon("flag")}</button>
       </div>
     </div>
+    ${t.earned ? `<div class="stamp" aria-hidden="true">Got it${when ? `<small>${esc(when)}</small>` : ""}</div>` : ""}
   </article>`;
 }
 

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Platinum Planner</title>
   <meta name="description" content="Look up any PlayStation player's trophies, sorted from easiest to hardest, with guides, progress and a plan to the platinum." />
-  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f1eee7" media="(prefers-color-scheme: light)" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
@@ -15,15 +15,12 @@
   <meta name="apple-mobile-web-app-title" content="Platinum" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./" id="brand" aria-label="Platinum Planner home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4h14v3h4v4a6 6 0 0 1-6 6h-.4A6 6 0 0 1 17 20.6V24h4v4H11v-4h4v-3.4A6 6 0 0 1 11.4 17H11a6 6 0 0 1-6-6V7h4V4Zm0 6H8v1a3 3 0 0 0 1 2.2V10Zm14 0v3.2A3 3 0 0 0 24 11v-1h-1Z" fill="currentColor"/></svg>
-      <span>Platinum Planner</span>
-    </a>
+    <a class="brand" href="./" id="brand" aria-label="Platinum Planner home"><b>Platinum Planner</b><i aria-hidden="true">Easiest first</i></a>
     <form class="topsearch" id="topSearch" role="search" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 4 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4Zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z" fill="currentColor"/></svg>
       <input id="topName" name="player" placeholder="Search a PSN username" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="PSN username" />
