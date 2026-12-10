@@ -38,7 +38,22 @@ export function sortTrophies(trophies, mode, notes = {}) {
   switch (mode) {
     case "easiest": return list.sort((a, b) => ease(b) - ease(a) || byId(a, b));
     case "hardest": return list.sort((a, b) => ease(a) - ease(b) || byId(a, b));
+    case "recent": {
+      const when = (t) => (t.earned && t.earnedDateTime ? Date.parse(t.earnedDateTime) : 0);
+      return list.sort((a, b) => when(b) - when(a) || ease(b) - ease(a));
+    }
     case "type": return list.sort((a, b) => TYPE_ORDER[a.trophyType] - TYPE_ORDER[b.trophyType] || ease(b) - ease(a));
     default: return list.sort(byId);
   }
+}
+
+// PSN-style trophy points.
+export const POINTS = { bronze: 15, silver: 30, gold: 90, platinum: 300 };
+
+/** Rough difficulty label for a game, from how many players got the platinum. */
+export function outlookLabel(platRate) {
+  if (platRate >= 30) return { label: "Easy platinum", cls: "r-easy" };
+  if (platRate >= 10) return { label: "Moderate", cls: "r-mid" };
+  if (platRate >= 3) return { label: "Hard", cls: "r-hard" };
+  return { label: "Very hard", cls: "r-ultra" };
 }

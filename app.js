@@ -1,6 +1,6 @@
 import { DEMO_TITLES, DEMO_TROPHIES } from "./demo-data.js";
 import { parseTrophyText } from "./importer.js";
-import { TIERS, earnedRate, easeScore, tierFor, sortTrophies } from "./ranking.js";
+import { TIERS, POINTS, earnedRate, easeScore, tierFor, sortTrophies, outlookLabel } from "./ranking.js";
 
 // ---------- storage ----------
 const store = {
@@ -51,6 +51,7 @@ async function choosePlayer(name, fresh) {
     const user = await apiGet("api/user?name=" + encodeURIComponent(name));
     await apiGet("api/titles?accountId=" + user.accountId); // fails early if their trophies are private
     store.set("user", user);
+    store.set("recentPlayers", [user.onlineId, ...store.get("recentPlayers", []).filter((n) => n.toLowerCase() !== user.onlineId.toLowerCase())].slice(0, 6));
     return;
   }
   const { players } = await loadIndex(fresh);
@@ -179,7 +180,8 @@ async function showHome() {
   catch (e) { app.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
   const q = store.get("homeQ", "");
   app.innerHTML = `
-    ${LIVE ? `<form id="homeSearch" class="controls" style="margin-top:0"><input id="homeName" placeholder="Search a PSN username" maxlength="16" autocomplete="off" spellcheck="false" style="flex:1" /><button class="primary">Search</button></form>` : ""}
+    ${LIVE ? `<form id="homeSearch" class="controls" style="margin-top:0"><input id="homeName" placeholder="Search a PSN username" maxlength="16" autocomplete="off" spellcheck="false" style="flex:1" /><button class="primary">Search</button>
+      ${store.get("recentPlayers", []).length ? `<div class="recent" style="width:100%">${store.get("recentPlayers", []).map((n) => `<button type="button" class="chip" data-recent="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}</form>` : ""}
     ${profileHeader()}
     <div class="game-head"><h1>${state.mode === "live" ? esc(store.get("user").onlineId) + "'s games" : "Your games"}</h1><button class="primary" id="addGameBtn" type="button">＋ Add a game</button></div>
     <p class="muted">${state.mode === "demo" ? (getImports().length ? "Games you added, then made-up sample games." : "These are made-up sample games. Tap “Add a game” to paste in one of your own.") : `${titles.length} games with trophies${state.fetchedAt ? ` · updated ${ago(state.fetchedAt)}` : ""}.`}</p>
@@ -193,14 +195,24 @@ async function showHome() {
           <option value="az">A–Z</option>
         </select>
       </label>
+      <label>Platform
+        <select id="platSel">
+          ${["All", "PS5", "PS4", "PS3", "PSVITA"].map((x) => `<option value="${x}">${x === "PSVITA" ? "Vita" : x}</option>`).join("")}
+        </select>
+      </label>
       <button class="chip" id="hideDone" aria-pressed="${store.get("hideDone", false)}">Hide finished</button>
+      <button class="chip" id="platOnly" aria-pressed="${store.get("platOnly", false)}">🏆 Has platinum</button>
     </div>
     <div class="games" id="games"></div>`;
   document.getElementById("homeSort").value = store.get("homeSort", "recent");
+  document.getElementById("platSel").value = store.get("platform", "All");
   const draw = () => {
     const q = document.getElementById("gameSearch").value.toLowerCase();
     const sort = store.get("homeSort", "recent"), hideDone = store.get("hideDone", false);
-    let list = titles.filter((t) => t.trophyTitleName.toLowerCase().includes(q) && (!hideDone || !isDone(t)));
+    const platform = store.get("platform", "All"), platOnly = store.get("platOnly", false);
+    let list = titles.filter((t) => t.trophyTitleName.toLowerCase().includes(q) && (!hideDone || !isDone(t)) &&
+      (platform === "All" || (t.trophyTitlePlatform || "").toUpperCase().split(/[,\s·]+/).includes(platform)) &&
+      (!platOnly || hasPlat(t)));
     if (sort === "closest") list = [...list].sort((a, b) => chaseKey(a) - chaseKey(b));
     if (sort === "progress") list = [...list].sort((a, b) => (isDone(a) - isDone(b)) || b.progress - a.progress);
     if (sort === "az") list = [...list].sort((a, b) => a.trophyTitleName.localeCompare(b.trophyTitleName));
@@ -219,6 +231,8 @@ async function showHome() {
   };
   draw();
   document.getElementById("homeSort").onchange = (e) => { store.set("homeSort", e.target.value); draw(); };
+  document.getElementById("platSel").onchange = (e) => { store.set("platform", e.target.value); draw(); };
+  document.getElementById("platOnly").onclick = (e) => { const v = !store.get("platOnly", false); store.set("platOnly", v); e.target.setAttribute("aria-pressed", v); draw(); };
   document.getElementById("hideDone").onclick = (e) => { const v = !store.get("hideDone", false); store.set("hideDone", v); e.target.setAttribute("aria-pressed", v); draw(); };
   document.getElementById("addGameBtn").onclick = openImport;
   const sb = document.getElementById("shareBtn");
@@ -227,6 +241,10 @@ async function showHome() {
     try { await navigator.clipboard.writeText(url); sb.textContent = "Copied!"; } catch { sb.textContent = url; }
   };
   const hs = document.getElementById("homeSearch");
+  if (hs) hs.onclick = (e) => {
+    const r = e.target.closest("[data-recent]");
+    if (r) { document.getElementById("homeName").value = r.dataset.recent; hs.requestSubmit(); }
+  };
   if (hs) hs.onsubmit = (e) => {
     e.preventDefault();
     document.getElementById("settingsBtn").click();
@@ -247,6 +265,8 @@ async function showGame(title) {
   try { state.trophies = await loadTrophies(title); }
   catch (e) { app.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
   state.revealed = new Set();
+  state.compare = null; state.editing = null;
+  Object.assign(state.view, { friendOnly: false, spoilers: store.get("spoilers", false) });
   const ids = [...new Set(state.trophies.map((t) => t.trophyGroupId || "default"))];
   state.view.group = ids.length > 1 ? "default" : "all";
   renderGame();
@@ -265,8 +285,24 @@ function renderGame() {
   const next = sortTrophies(remaining, "easiest", notes).slice(0, 5);
   const count = (type) => `${rest.filter((t) => t.trophyType === type && t.earned).length}/${rest.filter((t) => t.trophyType === type).length}`;
 
+  // Trophy points (platinum counts with the base game)
+  const withPlat = plat && v.group !== "all" && v.group !== "default" ? rest : [...rest, ...(plat ? [plat] : [])];
+  const pts = (ts) => ts.reduce((n, t) => n + (POINTS[t.trophyType] || 0), 0);
+  const ptsGot = pts(withPlat.filter((t) => t.earned)), ptsAll = pts(withPlat);
+
+  // Platinum outlook
+  const ultraLeft = remaining.filter((t) => earnedRate(t) < 5);
+  const hardest = sortTrophies(remaining, "hardest", notes)[0];
+  const look = plat ? outlookLabel(earnedRate(plat)) : null;
+
+  // Missable alert: trophies you marked missable and haven't earned
+  const missables = remaining.filter((t) => notes[t.trophyId]?.missable);
+  const shown = (t) => (isHidden(t) && !v.spoilers ? "Hidden trophy" : t.trophyName);
+  const cmp = state.compare;
+
   let list = rest.filter((t) =>
     v.types.has(t.trophyType) &&
+    (!v.friendOnly || !cmp || (cmp.earned.has(t.trophyId) && !t.earned)) &&
     (!v.hideEarned || !t.earned) &&
     (!v.pinnedOnly || notes[t.trophyId]?.pinned) &&
     (!v.q || (t.trophyName + " " + t.trophyDetail).toLowerCase().includes(v.q.toLowerCase())));
@@ -285,7 +321,10 @@ function renderGame() {
 
   app.innerHTML = `
     <div class="row" style="margin:0;justify-content:space-between"><button class="ghost" id="backBtn">← All games</button>
-    ${isImported(title) ? `<button class="ghost" id="removeGameBtn">Remove this game</button>` : ""}</div>
+    <span class="row" style="margin:0">
+      ${state.mode === "live" && !isImported(title) ? `<button class="ghost" id="shareGameBtn">🔗 Share this game</button>` : ""}
+      ${isImported(title) ? `<button class="ghost" id="removeGameBtn">Remove this game</button>` : ""}
+    </span></div>
     <div class="game-head" style="margin-top:12px">
       <div>
         <h1>${esc(title.trophyTitleName)}</h1>
@@ -298,13 +337,30 @@ function renderGame() {
       </div>
       <div style="min-width:220px">
         <div class="muted" style="font-size:14px">${earned} of ${rest.length} earned · ${remaining.length} to go</div>
+        <div class="muted" style="font-size:14px">⭐ ${ptsGot.toLocaleString()} / ${ptsAll.toLocaleString()} points · ${(ptsAll - ptsGot).toLocaleString()} left</div>
         <div class="bar"><span style="width:${rest.length ? (earned / rest.length) * 100 : 0}%"></span></div>
         <div class="guides">${roadmapLinks(title.trophyTitleName).map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join("")}</div>
       </div>
     </div>
 
-    ${next.length ? `<div class="next-up"><strong>Next up: your 5 easiest wins</strong>
-      <ol>${next.map((t) => `<li>${esc(isHidden(t) ? "Hidden trophy" : t.trophyName)} <span class="muted">· ${earnedRate(t)}% of players</span></li>`).join("")}</ol></div>` : ""}
+    ${missables.length ? `<div class="alert"><strong>⚠️ ${missables.length} missable ${missables.length > 1 ? "trophies" : "trophy"} still to get</strong>
+      <ul>${missables.map((t) => `<li>${esc(shown(t))}</li>`).join("")}</ul></div>` : ""}
+
+    ${look && !plat.earned ? `<div class="outlook">
+      <div><span class="rarity ${look.cls}">${look.label}</span> <span class="muted">· ${earnedRate(plat)}% of players have the platinum</span></div>
+      <div class="muted" style="font-size:14px;margin-top:4px">${ultraLeft.length ? `${ultraLeft.length} ultra-rare ${ultraLeft.length > 1 ? "trophies" : "trophy"} left` : "No ultra-rare trophies left"}${hardest ? ` · Toughest left: <strong style="color:var(--text)">${esc(shown(hardest))}</strong> (${earnedRate(hardest)}%)` : ""}</div>
+    </div>` : ""}
+
+    ${next.length ? `<div class="next-up"><div class="row" style="margin:0;justify-content:space-between;align-items:center"><strong>Next up: your 5 easiest wins</strong><button id="pickBtn" type="button">🎲 Pick one for me</button></div>
+      <ol>${next.map((t) => `<li>${esc(shown(t))} <span class="muted">· ${earnedRate(t)}% of players</span></li>`).join("")}</ol></div>` : ""}
+
+    ${LIVE && state.mode === "live" && !isImported(title) ? `<form class="controls" id="cmpForm">
+      ${cmp ? `<span>👥 Comparing with <strong>${esc(cmp.name)}</strong>: they have ${cmp.earned.size} trophies here${cmp.earned.size ? `, ${rest.filter((t) => cmp.earned.has(t.trophyId) && !t.earned).length} that you don't` : ""}.</span>
+        <button class="chip" type="button" id="friendOnly" aria-pressed="${!!v.friendOnly}">Only ones they have</button>
+        <button class="ghost" type="button" id="cmpClear">Stop comparing</button>`
+      : `<input id="cmpName" placeholder="Compare with a friend's username" maxlength="16" autocomplete="off" spellcheck="false" style="flex:1;min-width:160px" /><button>👥 Compare</button>`}
+      <span id="cmpErr" class="error" style="font-size:14px"></span>
+    </form>` : ""}
 
     <div class="controls">
       ${groupIds.length > 1 ? `<label>Show
@@ -317,6 +373,7 @@ function renderGame() {
         <select id="sortSel">
           <option value="easiest">Easiest first</option>
           <option value="hardest">Hardest first</option>
+          <option value="recent">Recently earned</option>
           <option value="type">By trophy type</option>
           <option value="default">Game order</option>
         </select>
@@ -324,6 +381,7 @@ function renderGame() {
       ${["bronze", "silver", "gold"].map((t) => `<button class="chip" data-type="${t}" aria-pressed="${v.types.has(t)}">${ICON[t]} ${t}</button>`).join("")}
       <button class="chip" id="hideEarned" aria-pressed="${v.hideEarned}">Hide earned</button>
       <button class="chip" id="pinnedOnly" aria-pressed="${v.pinnedOnly}">📌 Focus list</button>
+      <button class="chip" id="spoilers" aria-pressed="${!!v.spoilers}">👁 Show all spoilers</button>
       <span class="spacer"></span>
       <input id="tq" placeholder="Search trophies" value="${esc(v.q)}" />
     </div>
@@ -331,6 +389,11 @@ function renderGame() {
 
   document.getElementById("sortSel").value = v.sort;
   bindGame();
+  if (state.highlight != null) {
+    const el = document.querySelector(`.trophy[data-id="${state.highlight}"]`);
+    if (el) { el.classList.add("flash"); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    state.highlight = null;
+  }
 }
 
 const isHidden = (t) => t.trophyHidden && !t.earned;
@@ -339,7 +402,9 @@ function trophyCard(t, notes) {
   const n = notes[t.trophyId] || {};
   const rate = earnedRate(t);
   const tier = tierFor(rate);
-  const masked = isHidden(t) && !state.revealed.has(t.trophyId);
+  const masked = isHidden(t) && !state.view.spoilers && !state.revealed.has(t.trophyId);
+  const cmp = state.compare;
+  const when = t.earned && t.earnedDateTime ? new Date(t.earnedDateTime).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   const icon = t.trophyIconUrl ? `<img src="${esc(t.trophyIconUrl)}" alt="" loading="lazy" />` : ICON[t.trophyType];
   return `
   <article class="trophy ${t.earned ? "earned" : ""} ${n.pinned ? "pinned" : ""}" data-id="${t.trophyId}">
@@ -349,10 +414,12 @@ function trophyCard(t, notes) {
         ${masked ? `<button class="hidden-reveal" data-act="reveal">Hidden trophy · show (spoiler)</button>` : esc(t.trophyName)}
         <span class="rarity ${tier.cls}">${rate}% of players</span>
         ${n.missable ? `<span class="tag">Missable</span>` : ""}
-        ${t.earned ? `<span class="muted" style="font-size:12px">✓ Earned</span>` : ""}
+        ${t.earned ? `<span class="muted" style="font-size:12px">✓ Earned${when ? " " + esc(when) : ""}</span>` : ""}
+        ${cmp ? (cmp.earned.has(t.trophyId) ? `<span class="tag friend">👥 ${esc(cmp.name)} has it</span>` : `<span class="muted" style="font-size:12px">👥 not yet</span>`) : ""}
       </div>
       ${masked ? "" : `<div class="tdetail">${esc(t.trophyDetail)}</div>
       <div class="guides">${guideLinks(state.title.trophyTitleName, t.trophyName).map(([name, u]) => `<a href="${u}" target="_blank" rel="noopener">${name}</a>`).join("")}</div>`}
+      ${n.note || state.editing === t.trophyId ? `<textarea class="note" data-act="notetext" rows="2" placeholder="Your note, e.g. do this in chapter 3">${esc(n.note || "")}</textarea>` : ""}
     </div>
     <div class="side">
       <select data-act="difficulty" title="Your own difficulty rating changes the sort">
@@ -360,6 +427,7 @@ function trophyCard(t, notes) {
         ${[1, 2, 3, 4, 5].map((d) => `<option value="${d}" ${n.difficulty == d ? "selected" : ""}>${["", "1 · Trivial", "2 · Easy", "3 · Medium", "4 · Hard", "5 · Brutal"][d]}</option>`).join("")}
       </select>
       <button data-act="pin">${n.pinned ? "📌 Unpin" : "📌 Focus"}</button>
+      <button data-act="note" class="ghost">📝 ${n.note ? "Note" : "Add note"}</button>
       ${isImported(state.title) ? `<button data-act="earned">${t.earned ? "Undo earned" : "✓ Got it"}</button>` : ""}
       <button data-act="missable" class="ghost">${n.missable ? "Not missable" : "Mark missable"}</button>
     </div>
@@ -382,6 +450,45 @@ function bindGame() {
   });
   document.getElementById("hideEarned").onclick = () => { v.hideEarned = !v.hideEarned; renderGame(); };
   document.getElementById("pinnedOnly").onclick = () => { v.pinnedOnly = !v.pinnedOnly; renderGame(); };
+  document.getElementById("spoilers").onclick = () => { v.spoilers = !v.spoilers; store.set("spoilers", v.spoilers); renderGame(); };
+  const pick = document.getElementById("pickBtn");
+  if (pick) pick.onclick = () => {
+    const notes = getNotes(title);
+    const left = state.trophies.filter((t) => t.trophyType !== "platinum" && !t.earned && (v.group === "all" || (t.trophyGroupId || "default") === v.group));
+    const easy = left.filter((t) => ["easy", "mid"].includes(tierFor(easeScore(t, notes[t.trophyId]?.difficulty)).id));
+    const pool = easy.length ? easy : left;
+    const t = pool[Math.floor(Math.random() * pool.length)];
+    Object.assign(v, { q: "", pinnedOnly: false, friendOnly: false });
+    v.types.add(t.trophyType);
+    state.highlight = t.trophyId;
+    renderGame();
+  };
+  const share = document.getElementById("shareGameBtn");
+  if (share) share.onclick = async () => {
+    const url = location.origin + location.pathname + "?player=" + encodeURIComponent(store.get("user").onlineId) + "#" + encodeURIComponent(title.npCommunicationId);
+    try { await navigator.clipboard.writeText(url); share.textContent = "✓ Link copied"; } catch { share.textContent = url; }
+  };
+  const cf = document.getElementById("cmpForm");
+  if (cf) {
+    cf.onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("cmpName"); if (!input) return;
+      const name = input.value.trim(), err = document.getElementById("cmpErr");
+      if (!name) return;
+      err.textContent = "Loading…";
+      try {
+        const friend = await apiGet("api/user?name=" + encodeURIComponent(name));
+        const q = new URLSearchParams({ accountId: friend.accountId, game: title.npCommunicationId, svc: title.npServiceName || "trophy2" });
+        const data = await apiGet("api/trophies?" + q).catch((e2) => { throw new Error(`${friend.onlineId} hasn't played this game, or their trophies are private.`); });
+        state.compare = { name: friend.onlineId, earned: new Set(data.trophies.filter((t) => t.earned).map((t) => t.trophyId)) };
+        renderGame();
+      } catch (e2) { err.textContent = e2.message; }
+    };
+    const fo = document.getElementById("friendOnly");
+    if (fo) fo.onclick = () => { v.friendOnly = !v.friendOnly; renderGame(); };
+    const cc = document.getElementById("cmpClear");
+    if (cc) cc.onclick = () => { state.compare = null; v.friendOnly = false; renderGame(); };
+  }
   const tq = document.getElementById("tq");
   tq.oninput = () => { v.q = tq.value; renderGame(); const el = document.getElementById("tq"); el.focus(); el.setSelectionRange(v.q.length, v.q.length); };
   const list = document.getElementById("list");
@@ -391,12 +498,17 @@ function bindGame() {
     if (btn.dataset.act === "reveal") state.revealed.add(id);
     if (btn.dataset.act === "pin") setNote(title, id, { pinned: !n.pinned });
     if (btn.dataset.act === "missable") setNote(title, id, { missable: !n.missable });
+    if (btn.dataset.act === "note") state.editing = state.editing === id && !n.note ? null : id;
     if (btn.dataset.act === "earned") {
       const list = getImports(), g = list.find((x) => x.id === title.npCommunicationId);
       const t = g.trophies.find((x) => x.trophyId === id); t.earned = !t.earned;
       saveImports(list); state.trophies = g.trophies;
     }
     renderGame();
+  };
+  list.oninput = (e) => {
+    if (e.target.dataset.act !== "notetext") return;
+    setNote(title, Number(e.target.closest(".trophy").dataset.id), { note: e.target.value });
   };
   list.onchange = (e) => {
     if (e.target.dataset.act !== "difficulty") return;
@@ -411,7 +523,7 @@ const dlg = document.getElementById("settings");
 const errEl = document.getElementById("settingsError");
 const showErr = (m) => { errEl.textContent = m; errEl.hidden = false; };
 document.getElementById("settingsBtn").onclick = async () => {
-  const { players } = LIVE ? { players: [] } : await loadIndex();
+  const { players } = LIVE ? { players: store.get("recentPlayers", []).map((onlineId) => ({ onlineId })) } : await loadIndex();
   document.getElementById("playerList").innerHTML = players.length
     ? players.map((p) => `<button type="button" class="chip" data-name="${esc(p.onlineId)}">${esc(p.onlineId)}</button>`).join("")
     : LIVE ? "" : `<span class="muted" style="font-size:14px">No players saved yet.</span>`;
