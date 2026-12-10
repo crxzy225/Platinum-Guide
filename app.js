@@ -1,4 +1,4 @@
-import { DEMO_TITLES, DEMO_TROPHIES } from "./demo-data.js";
+import { DEMO_TITLES, DEMO_TROPHIES, DEMO_PLAYTIME } from "./demo-data.js";
 import { TIERS, POINTS, PROGRESS_BANDS, TAGS, earnedRate, easeScore, tierFor, sortTrophies, outlookLabel, progressOf, bandFor, tagsFor, tagLabel, paceFor, pointsPerLevel, stackKey } from "./ranking.js";
 
 // ---------------------------------------------------------------------------
@@ -52,6 +52,7 @@ const api = {
   titles: (id) => apiGet("api/titles?accountId=" + id),
   trophies: (id, t) => apiGet("api/trophies?" + new URLSearchParams({ accountId: id, game: t.npCommunicationId, svc: t.npServiceName || "trophy2", lang: state.lang })),
   rarest: (id) => apiGet("api/rarest?" + new URLSearchParams({ accountId: id, lang: state.lang })),
+  playtime: (id) => apiGet("api/playtime?accountId=" + id),
   earned: (id, titles) => apiGet("api/earned?" + new URLSearchParams({ accountId: id, games: titles.map((t) => `${t.npCommunicationId}:${t.npServiceName === "trophy" ? 4 : 5}`).join(",") })),
 };
 
@@ -206,6 +207,7 @@ async function openPlayer(name) {
   const user = await api.user(name);
   await api.titles(user.accountId).then((d) => { state.titles = d.titles; }); // fails early if private
   state.user = user;
+  state.playtime = null;
   state.view.homeSort = state.view.homeSort || "recent";
 }
 
@@ -251,7 +253,7 @@ document.getElementById("brand").onclick = (e) => { e.preventDefault(); showLand
 // Search page
 // ---------------------------------------------------------------------------
 function showLanding(prefill = "", error = "") {
-  Object.assign(state, { user: null, titles: null, title: null, compare: null });
+  Object.assign(state, { user: null, titles: null, title: null, compare: null, playtime: null });
   topSearch.hidden = true;
   setUrl();
   document.title = "Platinum Planner";
@@ -307,6 +309,7 @@ function showLanding(prefill = "", error = "") {
 function startDemo() {
   state.user = { demo: true, onlineId: "Sample player", trophySummary: { level: 214, progress: 62, earnedTrophies: { platinum: 9, gold: 41, silver: 120, bronze: 512 } } };
   state.titles = DEMO_TITLES;
+  state.playtime = null;
   showPlayer();
 }
 
@@ -355,7 +358,7 @@ async function showPlayer() {
 
     ${s?.level ? levelLine(s) : ""}
     <nav class="contents" aria-label="On this page">
-      <a href="#s-next">Play next</a>${pinsAll().length ? `<a href="#s-focus">Focus list</a>` : ""}<a href="#s-fame">Hall of fame</a><a href="#s-games">Games</a><a href="#s-wrapped">${YEAR} wrapped</a><a href="#s-cabinet">Platinum cabinet</a>${!isDemo() && LIVE ? `<a href="#s-h2h">Head to head</a>` : ""}<a href="#s-notes">Your notes</a>
+      <a href="#s-next">Play next</a>${pinsAll().length ? `<a href="#s-focus">Focus list</a>` : ""}<a href="#s-fame">Hall of fame</a><a href="#s-time">Playtime</a><a href="#s-games">Games</a><a href="#s-wrapped">${YEAR} wrapped</a><a href="#s-cabinet">Platinum cabinet</a>${!isDemo() && LIVE ? `<a href="#s-h2h">Head to head</a>` : ""}<a href="#s-notes">Your notes</a>
     </nav>
 
     <div class="kicker" id="s-next"><h2>Play next</h2><p>Close to a platinum, and played recently</p></div>
@@ -366,10 +369,13 @@ async function showPlayer() {
     <div class="kicker" id="s-fame"><h2>Hall of fame</h2><p>The rarest trophies from the 12 most recent games</p></div>
     <div class="fame" id="rarest">${'<div class="skel-cell"><div class="skel" style="height:40px;width:50%"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:60%"></div></div>'.repeat(4)}</div>
 
+    <div class="kicker" id="s-time"><h2>Playtime</h2><p>Hours on the clock, from PlayStation's game history</p></div>
+    <div id="playtime"><div class="skel" style="height:160px"></div></div>
+
     <div class="kicker" id="s-games"><h2>Games</h2><p>Tap one to plan it</p></div>
     <div class="controls">
       <div class="tabs" role="group" aria-label="Sort games">
-        ${[["recent", "Recent"], ["closest", "Closest to platinum"], ["progress", "Progress"], ["az", "A–Z"]].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${v.homeSort === k}">${l}</button>`).join("")}
+        ${[["recent", "Recent"], ["closest", "Closest to platinum"], ["progress", "Progress"], ["hours", "Most played"], ["az", "A–Z"]].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${v.homeSort === k}">${l}</button>`).join("")}
       </div>
       <div class="line2">
         <input class="field grow" id="gameSearch" type="search" placeholder="Search games" value="${esc(v.gameQ || "")}" aria-label="Search games" />
@@ -403,11 +409,13 @@ async function showPlayer() {
   const stacks = new Map();
   for (const t of titles) { const k = stackKey(t.trophyTitleName); stacks.set(k, (stacks.get(k) || 0) + 1); }
   const draw = () => {
+    state.redrawGames = draw;
     const q = (v.gameQ || "").toLowerCase(), plat = v.platform || "All";
     let list = titles.filter((t) => t.trophyTitleName.toLowerCase().includes(q) && (!v.hideDone || !isDone(t)) &&
       (plat === "All" || (t.trophyTitlePlatform || "").toUpperCase().split(/[,\s]+/).includes(plat)) && (!v.platOnly || hasPlat(t)));
     if (v.homeSort === "closest") list = [...list].sort((a, b) => chaseKey(a) - chaseKey(b));
     if (v.homeSort === "progress") list = [...list].sort((a, b) => (isDone(a) - isDone(b)) || b.progress - a.progress);
+    if (v.homeSort === "hours") list = [...list].sort((a, b) => (playFor(b)?.minutes || 0) - (playFor(a)?.minutes || 0));
     if (v.homeSort === "az") list = [...list].sort((a, b) => a.trophyTitleName.localeCompare(b.trophyTitleName));
     const lim = v.gameLimit || 60;
     document.getElementById("games").innerHTML = list.slice(0, lim).map((t) => {
@@ -419,6 +427,7 @@ async function showPlayer() {
         <div>
           <div class="name">${esc(t.trophyTitleName)}</div>
           <div class="meta"><span>${esc((t.trophyTitlePlatform || "").replace(",", " · "))}</span>${stacked ? `<span class="tag" title="You have another version of this game too">Stack</span>` : ""}
+            ${playFor(t) ? `<span>${hours(playFor(t).minutes)}</span>` : ""}
             ${close ? `<span class="close">${left} to platinum</span>` : `<span>${pe ? "Platinum earned" : left == null ? "" : left === 0 ? "Complete" : `${left} left`}</span>`}</div>
         </div>
         <div class="rail ${done ? "done" : ""}" aria-hidden="true"><span style="width:${t.progress}%"></span></div>
@@ -460,6 +469,7 @@ async function showPlayer() {
     document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
   };
   loadRarest();
+  loadPlaytime();
 }
 
 const YEAR = new Date().getFullYear();
@@ -618,6 +628,8 @@ async function runH2H(ev) {
     const tot = (o) => (o.platinum || 0) + (o.gold || 0) + (o.silver || 0) + (o.bronze || 0);
     const rows = [["Level", me.trophySummary?.level || 0, friend.trophySummary?.level || 0], ["Platinum", a.platinum || 0, b.platinum || 0], ["Gold", a.gold || 0, b.gold || 0],
       ["Silver", a.silver || 0, b.silver || 0], ["Bronze", a.bronze || 0, b.bronze || 0], ["All trophies", tot(a), tot(b)], ["Games", state.titles.length, theirTitles.length]];
+    const [myTime, theirTime] = await Promise.all([ensurePlaytime().catch(() => null), api.playtime(friend.accountId).then((d) => d.titles).catch(() => null)]);
+    if (myTime && theirTime) rows.push(["Hours played", Math.round(myTime.reduce((n, x) => n + x.minutes, 0) / 60), Math.round(theirTime.reduce((n, x) => n + x.minutes, 0) / 60)]);
     const theirs = new Map(theirTitles.map((t) => [t.npCommunicationId, t]));
     const shared = state.titles.filter((t) => theirs.has(t.npCommunicationId)).map((t) => ({ t, mine: t.progress, them: theirs.get(t.npCommunicationId).progress }))
       .sort((x, y) => Math.abs(y.mine - y.them) - Math.abs(x.mine - x.them));
@@ -676,6 +688,72 @@ async function importNotes(ev) {
   ev.target.value = "";
 }
 
+// ---------------------------------------------------------------------------
+// Playtime: PSN's game history (PS4 and PS5), matched to trophy lists by name.
+// ---------------------------------------------------------------------------
+const hours = (min) => (min < 60 ? `${min} min` : `${fmt(Math.round(min / 60))} h`);
+const normName = (n = "") => stackKey(n).replace(/\b(the|edition|remastered|classic|hd|digital|deluxe|standard)\b/g, "").replace(/\s+/g, " ").trim();
+async function ensurePlaytime() {
+  if (state.playtime?.list) return state.playtime.list;
+  const list = isDemo() ? DEMO_PLAYTIME : (await api.playtime(state.user.accountId)).titles;
+  const index = new Map();
+  for (const p of list) { const k = normName(p.name); if (k) index.set(k, [...(index.get(k) || []), p]); }
+  state.playtime = { list, index, cache: new Map() };
+  return list;
+}
+function playFor(title) {
+  const pt = state.playtime;
+  if (!pt?.index) return null;
+  if (pt.cache.has(title.npCommunicationId)) return pt.cache.get(title.npCommunicationId);
+  const k = normName(title.trophyTitleName), plats = (title.trophyTitlePlatform || "").toUpperCase();
+  let hits = pt.index.get(k) || [];
+  if (!hits.length && k.length >= 6) for (const [key, v] of pt.index) if (key.length >= 6 && (key.startsWith(k) || k.startsWith(key))) { hits = v; break; }
+  const use = hits.filter((p) => plats.includes(p.platform)); // a PS4 copy's hours never count for the PS5 version
+  const out = use.length ? use.reduce((a, p) => ({ minutes: a.minutes + p.minutes, plays: a.plays + p.plays, first: !a.first || (p.first && p.first < a.first) ? p.first : a.first, last: !a.last || (p.last && p.last > a.last) ? p.last : a.last }), { minutes: 0, plays: 0, first: null, last: null }) : null;
+  pt.cache.set(title.npCommunicationId, out);
+  return out;
+}
+async function loadPlaytime() {
+  const el = document.getElementById("playtime");
+  try {
+    const list = await ensurePlaytime();
+    if (!document.body.contains(el)) return;
+    state.redrawGames?.();
+    const played = list.filter((p) => p.minutes > 0).sort((a, b) => b.minutes - a.minutes);
+    if (!played.length) { el.innerHTML = `<p class="empty">No playtime recorded yet.</p>`; return; }
+    const total = played.reduce((n, p) => n + p.minutes, 0), top = played.slice(0, 8), max = top[0].minutes;
+    const byKey = new Map(state.titles.map((t) => [normName(t.trophyTitleName), t]));
+    const noPlat = state.titles.filter((t) => hasPlat(t) && !platEarned(t) && playFor(t)?.minutes).sort((a, b) => playFor(b).minutes - playFor(a).minutes)[0];
+    el.innerHTML = `<div class="ptime">
+      <div class="pt-total"><b>${cnt(Math.round(total / 60), fmt(Math.round(total / 60)))}</b><span>hours across ${fmt(played.length)} games</span>
+        ${noPlat ? `<p>Most hours without a platinum: <strong>${esc(noPlat.trophyTitleName)}</strong>, ${hours(playFor(noPlat).minutes)}.</p>` : ""}</div>
+      <div class="pt-list">${top.map((p) => { const t = byKey.get(normName(p.name)); return `
+        <${t ? `button data-id="${esc(t.npCommunicationId)}"` : "div"} class="pt-row">
+          <b>${cnt(Math.round(p.minutes / 60), fmt(Math.round(p.minutes / 60)))}<small>h</small></b>
+          <span class="pt-name">${esc(p.name)}</span>
+          <span class="pt-meta">${esc(p.platform)} · ${fmt(p.plays)} session${p.plays === 1 ? "" : "s"}${p.last ? ` · last ${dayMonth(Date.parse(p.last))}` : ""}</span>
+          <span class="rail" aria-hidden="true"><span style="width:${(p.minutes / max) * 100}%"></span></span>
+        </${t ? "button" : "div"}>`; }).join("")}</div>
+    </div>`;
+    el.onclick = (ev) => { const b = ev.target.closest("button.pt-row"); if (b) showGame(state.titles.find((t) => t.npCommunicationId === b.dataset.id)); };
+    stagger(el); countUp(el);
+  } catch (err) {
+    if (document.body.contains(el)) el.innerHTML = `<p class="empty">${esc(err.message)}</p>`;
+  }
+}
+function gamePlaytime(title, rest, remaining) {
+  const p = playFor(title);
+  if (!p?.minutes) return "";
+  const got = rest.filter((t) => t.earned).length;
+  const per = got >= 3 ? p.minutes / got : null;
+  return `<section class="pt-game">
+    <h3>Playtime</h3>
+    <div class="verdict">${hours(p.minutes)}</div>
+    <p>${fmt(p.plays)} session${p.plays === 1 ? "" : "s"}${p.first ? `, since ${dayMonth(Date.parse(p.first))}` : ""}.${per ? ` About ${hours(Math.round(per))} per trophy so far.` : ""}</p>
+    ${per && remaining.length ? `<p>At that rate, about <strong>${hours(Math.round(per * remaining.length))}</strong> more for the rest. A rough guess: rare trophies usually take longer.</p>` : ""}
+  </section>`;
+}
+
 async function loadRarest() {
   const el = document.getElementById("rarest");
   let list;
@@ -716,6 +794,7 @@ async function showGame(title) {
   v.group = ids.size > 1 ? "default" : "all";
   state.entering = true;
   renderGame();
+  if (!state.playtime) ensurePlaytime().then(() => { if (state.title === title && playFor(title)) renderGame(); }).catch(() => {});
 }
 
 function renderGame() {
@@ -822,6 +901,7 @@ function renderGame() {
           <h3>${missables.length} missable ${missables.length > 1 ? "trophies" : "trophy"} left</h3>
           <ul>${missables.map((t) => `<li>${esc(shownName(t))}</li>`).join("")}</ul>
         </section>` : ""}
+        ${gamePlaytime(title, rest, remaining)}
         ${rest.length ? `<section>
           <h3>Rarity spread</h3>
           <div class="spread">${spread.map(({ tier, all, got }) => `<div class="sp-row ${tier.id}"><span>${tier.label}</span>

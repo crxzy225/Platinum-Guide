@@ -78,3 +78,9 @@ export const DEMO_TROPHIES = {
 Object.values(DEMO_TROPHIES).forEach((list, g) => list.forEach((t, i) => {
   if (t.earned) t.earnedDateTime = new Date(Date.UTC(2026, 2 + g * 4, 2 + i * 3, 19 + (i % 3), 10 * (i % 5))).toISOString();
 }));
+
+// Sample playtime, shaped like /api/playtime.
+export const DEMO_PLAYTIME = [
+  { name: "Lantern Hollow", platform: "PS5", minutes: 1735, plays: 31, first: "2026-03-01T18:02:00Z", last: "2026-05-19T21:40:00Z" },
+  { name: "Skyline Couriers", platform: "PS4", minutes: 312, plays: 6, first: "2026-07-02T19:00:00Z", last: "2026-07-09T20:30:00Z" },
+];

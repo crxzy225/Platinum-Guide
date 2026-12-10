@@ -28,6 +28,7 @@ Sony has no official trophy API for outside apps. `lib/psn.js` uses the same uno
 | `api/trophies?accountId=&game=&svc=` | a game's trophies merged with what the player earned, plus DLC groups |
 | `api/rarest?accountId=` | rarest earned trophies across the 12 most recent games |
 | `api/earned?accountId=&games=ID:5,ID:4` | earned trophies (type, rarity, date) for up to 40 games; used by the platinum cabinet and year wrapped |
+| `api/playtime?accountId=` | hours played per PS4/PS5 game (PSN game history; fails if the player hides it) |
 
 Trophy endpoints accept `&lang=fr-FR` etc. for trophy names in another language.
 | `api/ping` | lets the page know live search is available |

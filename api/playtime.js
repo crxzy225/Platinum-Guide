@@ -1,4 +1,4 @@
-// GET /api/playtime?accountId=... -> { titles: [{ name, platform, minutes, plays, first, last, image }] }
+// GET /api/playtime?accountId=... -> { titles: [{ name, platform, minutes, plays, first, last }] }
 // Hours played per game (PS4 and PS5). Players can hide this in their PSN privacy settings.
 import { ACCOUNT_ID, psnGet, json } from "../lib/psn.js";
 
@@ -23,7 +23,7 @@ export async function GET(req) {
       for (const t of data.titles || []) out.push({
         name: t.name || t.localizedName || "", platform: t.category === "ps5_native_game" ? "PS5" : "PS4",
         minutes: minutesOf(t.playDuration), plays: t.playCount || 0,
-        first: t.firstPlayedDateTime || null, last: t.lastPlayedDateTime || null, image: t.imageUrl || "",
+        first: t.firstPlayedDateTime || null, last: t.lastPlayedDateTime || null
       });
       if (!data.nextOffset || (data.titles || []).length < PAGE) break;
     }
