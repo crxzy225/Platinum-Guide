@@ -85,3 +85,10 @@ textarea { font: inherit; font-size: 16px; color: inherit; background: var(--pan
 .preview { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
 input { font-size: 16px; }
 .reqbtn { display: inline-block; margin: 8px 0 4px; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+.profile { display: flex; gap: 14px; align-items: center; padding: 14px; margin-bottom: 14px; background: linear-gradient(135deg, #1b2a44, #171b22); border: 1px solid #2c4166; border-radius: 12px; }
+.profile img, .profile .ph { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; display: grid; place-items: center; font-size: 28px; background: var(--panel2); }
+.profile .pname { font-weight: 700; font-size: 20px; }
+.counts { flex-wrap: wrap; }
+.counts > span { white-space: nowrap; }
+.brand { white-space: nowrap; }
+@media (max-width: 420px) { .brand { font-size: 15px; } #settingsBtn { white-space: nowrap; padding: 6px 10px; } }
