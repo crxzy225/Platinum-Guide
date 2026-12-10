@@ -95,16 +95,26 @@ export const tagLabel = (id) => TAGS.find((g) => g.id === id)?.label || id;
 /** "Best value": trophy points weighted by how easy it is. Cheap golds float up. */
 export const valueScore = (t, difficulty) => (POINTS[t.trophyType] || 0) * Math.max(easeScore(t, difficulty), 0.5);
 
-/** Pace from the dates a player earned trophies in one game, or null if too little to go on. */
+/**
+ * Pace from the dates a player earned trophies in one game, or null if too little to go on.
+ * Rarer trophies count as more work: each trophy weighs 1 + ln(100 / rarity), so a 50% trophy
+ * weighs about 1.7 and a 2% trophy about 4.9. Earned work per day predicts the remaining work.
+ */
+export const effort = (t) => 1 + Math.log(100 / Math.max(earnedRate(t), 0.5));
 export function paceFor(trophies, now = Date.now()) {
-  const dates = trophies.filter((t) => t.earned && t.earnedDateTime).map((t) => Date.parse(t.earnedDateTime)).filter(Number.isFinite).sort((a, b) => a - b);
-  const left = trophies.filter((t) => !t.earned && t.trophyType !== "platinum" && (t.trophyGroupId || "default") === "default").length;
-  if (dates.length < 3 || !left) return null;
+  const base = trophies.filter((t) => t.trophyType !== "platinum" && (t.trophyGroupId || "default") === "default");
+  const done = base.filter((t) => t.earned && Number.isFinite(Date.parse(t.earnedDateTime)));
+  const todo = base.filter((t) => !t.earned);
+  if (done.length < 3 || !todo.length) return null;
+  const dates = done.map((t) => Date.parse(t.earnedDateTime)).sort((a, b) => a - b);
   const first = dates[0], last = dates[dates.length - 1];
   const days = Math.max(1, (last - first) / 864e5);
-  const perDay = dates.length / days;
-  const idle = (now - last) / 864e5;
-  return { left, last, perDay, paused: idle > 45, eta: now + (left / perDay) * 864e5 };
+  const perDay = done.reduce((n, t) => n + effort(t), 0) / days;
+  const daysLeft = Math.max(1, todo.reduce((n, t) => n + effort(t), 0) / perDay);
+  const paused = (now - last) / 864e5 > 45;
+  // Still playing: carry on from the last trophy. Paused: count from today.
+  const eta = (paused ? now : now) + daysLeft * 864e5;
+  return { left: todo.length, last, paused, daysLeft: Math.round(daysLeft), eta };
 }
 
 /** Trophy points needed per PSN level (the system used since 2020). */

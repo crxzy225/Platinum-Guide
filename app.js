@@ -169,6 +169,7 @@ const chaseKey = (t) => (isDone(t) ? 100000 : hasPlat(t) ? 0 : 10000) + (trophie
 const isHidden = (t) => t.trophyHidden && !t.earned;
 const masked = (t) => isHidden(t) && !state.view.spoilers && !state.revealed.has(t.trophyId);
 const hintOnly = (t) => masked(t) && state.view.hints; // name hidden, description shown
+const fullDate = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const monthYear = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", year: "numeric" });
 const dayMonth = (ms) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const twinsOf = (title) => (state.titles || []).filter((x) => x.npCommunicationId !== title.npCommunicationId && stackKey(x.trophyTitleName) === stackKey(title.trophyTitleName));
@@ -884,9 +885,9 @@ function renderGame() {
             : `<div class="verdict ${look.cls}">${look.label}</div>
                <p>${rateNum(earnedRate(plat))}% of players have it, about ${oneIn(earnedRate(plat))}. ${ultraLeft ? `${ultraLeft} ultra-rare left.` : "No ultra-rare left."}</p>
                ${hardest ? `<p>Toughest left: <strong>${esc(shownName(hardest))}</strong> (${rateNum(earnedRate(hardest))}%)</p>` : ""}
-               ${pace ? `<p class="pace">${pace.paused
-                 ? `Last trophy ${dayMonth(pace.last)}. Pick it back up and, at your old pace, platinum is about <strong>${Math.max(1, Math.round((pace.eta - Date.now()) / 864e5 / 30))} months</strong> of play away.`
-                 : `At your pace, platinum around <strong>${monthYear(pace.eta)}</strong>.`}</p>` : ""}`}
+               ${pace ? `<p class="pace">${pace.paused ? `Last trophy ${dayMonth(pace.last)}. If you start again today, at your old pace:` : "At your pace, estimated platinum:"}
+                 <strong class="eta">${fullDate(pace.eta)}</strong>
+                 <span>${pace.daysLeft} day${pace.daysLeft === 1 ? "" : "s"} from ${pace.paused ? "today" : "now"}. Rarer trophies are counted as slower, so it's a best guess.</span></p>` : ""}`}
         </section>` : ""}
         ${next.length ? `<section>
           <h3>Next up <button class="btn bare" id="pickBtn">${icon("dice")} Pick one</button></h3>
