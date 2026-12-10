@@ -40,24 +40,24 @@ const REPO = (() => {
 const requestUrl = (name) => `${REPO}/issues/new?title=${encodeURIComponent("Add player: " + name)}&body=${encodeURIComponent("Please add this PSN player to Platinum Planner. Just press Submit: a bot does the rest and replies here in about 2 minutes.")}`;
 
 const state = {
-  mode: store.get("user") ? "live" : "demo",
+  mode: "home", // "home" (search page), "live" (a player is open) or "demo" (sample games)
+  user: null,   // the player being viewed: kept in memory and the URL only, never saved
   view: { sort: "easiest", hideEarned: true, types: new Set(["bronze", "silver", "gold"]), q: "", pinnedOnly: false },
 };
 
-const dir = () => "players/" + store.get("user").onlineId.toLowerCase() + "/";
+const dir = () => "players/" + state.user.onlineId.toLowerCase() + "/";
 
 async function choosePlayer(name, fresh) {
   if (LIVE) {
     const user = await apiGet("api/user?name=" + encodeURIComponent(name));
     await apiGet("api/titles?accountId=" + user.accountId); // fails early if their trophies are private
-    store.set("user", user);
-    store.set("recentPlayers", [user.onlineId, ...store.get("recentPlayers", []).filter((n) => n.toLowerCase() !== user.onlineId.toLowerCase())].slice(0, 6));
+    state.user = user;
     return;
   }
   const { players } = await loadIndex(fresh);
   const p = players.find((x) => x.onlineId.toLowerCase() === name.toLowerCase());
   if (!p) throw Object.assign(new Error("not tracked"), { notTracked: name });
-  store.set("user", p);
+  state.user = p;
 }
 
 // ---------- games pasted in by the player ----------
@@ -76,7 +76,7 @@ async function loadTitles() {
 
 async function loadBaseTitles() {
   if (state.mode === "demo") return DEMO_TITLES.map((t) => ({ ...t, trophyTitlePlatform: "Sample · " + t.trophyTitlePlatform }));
-  const data = LIVE ? await apiGet("api/titles?accountId=" + store.get("user").accountId) : await dataGet(dir() + "titles.json");
+  const data = LIVE ? await apiGet("api/titles?accountId=" + state.user.accountId) : await dataGet(dir() + "titles.json");
   state.fetchedAt = data.fetchedAt;
   return data.titles;
 }
@@ -85,7 +85,7 @@ async function loadTrophies(title) {
   if (isImported(title)) return getImports().find((g) => g.id === title.npCommunicationId).trophies;
   if (state.mode === "demo") return DEMO_TROPHIES[title.npCommunicationId];
   if (LIVE) {
-    const q = new URLSearchParams({ accountId: store.get("user").accountId, game: title.npCommunicationId, svc: title.npServiceName || "trophy2" });
+    const q = new URLSearchParams({ accountId: state.user.accountId, game: title.npCommunicationId, svc: title.npServiceName || "trophy2" });
     const data = await apiGet("api/trophies?" + q);
     state.groups = data.groups || [];
     return data.trophies;
@@ -135,7 +135,8 @@ const esc = (s = "") => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<
 const ICON = { bronze: "🥉", silver: "🥈", gold: "🥇", platinum: "🏆" };
 
 function updateBadge() {
-  document.getElementById("modeBadge").textContent = state.mode === "demo" ? "Demo data" : store.get("user").onlineId;
+  document.getElementById("modeBadge").textContent = state.mode === "demo" ? "Sample games" : state.mode === "live" ? state.user.onlineId : "";
+  document.getElementById("modeBadge").hidden = state.mode === "home";
 }
 
 // ---------- game list helpers ----------
@@ -155,7 +156,7 @@ function chaseKey(t) {
 }
 
 function profileHeader() {
-  const u = store.get("user");
+  const u = state.user;
   if (state.mode !== "live" || !u) return "";
   const s = u.trophySummary, e = s?.earnedTrophies;
   return `<div class="profile">
@@ -171,19 +172,59 @@ function profileHeader() {
   </div>`;
 }
 
-async function showHome() {
-  state.title = null;
+function showLanding() {
+  state.mode = "home"; state.user = null; state.title = null;
+  updateBadge();
   history.replaceState(null, "", location.pathname);
+  app.innerHTML = `
+    <section class="landing">
+      <h1>Find any PlayStation player's trophies</h1>
+      <p class="muted">Type a PSN username to see their games, with every trophy sorted from easiest to hardest and a guide for each one.</p>
+      <form id="landSearch" class="landsearch">
+        <input id="landName" placeholder="PSN username" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="search" />
+        <button class="primary">Search</button>
+      </form>
+      <p id="landErr" class="error" hidden></p>
+      <p class="muted small">🔒 Searches aren't saved on this device or anywhere else. The player's trophies need to be public.</p>
+      <ul class="feats">
+        <li><strong>Easiest first</strong>: trophies grouped into quick wins, steady, challenging and ultra rare.</li>
+        <li><strong>Closest to platinum</strong>: see which games you're nearest to finishing.</li>
+        <li><strong>Progress, points and missables</strong>: PS5 progress bars, trophy points, missable alerts and notes.</li>
+        <li><strong>Compare with a friend</strong>: see what they've earned that you haven't.</li>
+      </ul>
+      <button class="ghost" id="tryDemo" type="button">Try it with sample games</button>
+    </section>`;
+  const f = document.getElementById("landSearch"), err = document.getElementById("landErr");
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("landName").value.trim();
+    err.hidden = true;
+    if (!/^[A-Za-z0-9_-]{3,16}$/.test(name)) { err.textContent = "PSN usernames are 3–16 letters, numbers, - or _."; err.hidden = false; return; }
+    const btn = f.querySelector("button"); btn.disabled = true; btn.textContent = "Searching…";
+    try { await choosePlayer(name, true); state.mode = "live"; updateBadge(); showHome(); }
+    catch (e2) {
+      err.hidden = false;
+      if (e2.notTracked) err.innerHTML = `<strong>${esc(name)}</strong> isn't on this site yet. <a href="${esc(requestUrl(name))}" target="_blank" rel="noopener">Request them on GitHub</a>.`;
+      else err.textContent = e2.message;
+    } finally { btn.disabled = false; btn.textContent = "Search"; }
+  };
+  document.getElementById("tryDemo").onclick = () => { state.mode = "demo"; updateBadge(); showHome(); };
+  document.getElementById("landName").focus();
+}
+
+async function showHome() {
+  if (state.mode === "home") return showLanding();
+  state.title = null;
+  history.replaceState(null, "", location.pathname + (state.mode === "live" && state.user ? "?player=" + encodeURIComponent(state.user.onlineId) : ""));
   app.innerHTML = `<p class="muted">Loading your games…</p>`;
   let titles;
   try { titles = await loadTitles(); }
   catch (e) { app.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
   const q = store.get("homeQ", "");
   app.innerHTML = `
-    ${LIVE ? `<form id="homeSearch" class="controls" style="margin-top:0"><input id="homeName" placeholder="Search a PSN username" maxlength="16" autocomplete="off" spellcheck="false" style="flex:1" /><button class="primary">Search</button>
-      ${store.get("recentPlayers", []).length ? `<div class="recent" style="width:100%">${store.get("recentPlayers", []).map((n) => `<button type="button" class="chip" data-recent="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}</form>` : ""}
+    ${LIVE ? `<form id="homeSearch" class="controls" style="margin-top:0"><input id="homeName" placeholder="Search a PSN username" maxlength="16" autocomplete="off" spellcheck="false" style="flex:1" /><button class="primary">Search</button></form>` : ""}
     ${profileHeader()}
-    <div class="game-head"><h1>${state.mode === "live" ? esc(store.get("user").onlineId) + "'s games" : "Your games"}</h1><button class="primary" id="addGameBtn" type="button">＋ Add a game</button></div>
+    <div class="game-head"><h1>${state.mode === "live" ? esc(state.user.onlineId) + "'s games" : "Your games"}</h1><button class="primary" id="addGameBtn" type="button">＋ Add a game</button></div>
     <p class="muted">${state.mode === "demo" ? (getImports().length ? "Games you added, then made-up sample games." : "These are made-up sample games. Tap “Add a game” to paste in one of your own.") : `${titles.length} games with trophies${state.fetchedAt ? ` · updated ${ago(state.fetchedAt)}` : ""}.`}</p>
     <div class="controls">
       <input id="gameSearch" placeholder="Search games" value="${esc(q)}" style="flex:1;min-width:160px" />
@@ -237,14 +278,10 @@ async function showHome() {
   document.getElementById("addGameBtn").onclick = openImport;
   const sb = document.getElementById("shareBtn");
   if (sb) sb.onclick = async () => {
-    const url = location.origin + location.pathname + "?player=" + encodeURIComponent(store.get("user").onlineId);
+    const url = location.origin + location.pathname + "?player=" + encodeURIComponent(state.user.onlineId);
     try { await navigator.clipboard.writeText(url); sb.textContent = "Copied!"; } catch { sb.textContent = url; }
   };
   const hs = document.getElementById("homeSearch");
-  if (hs) hs.onclick = (e) => {
-    const r = e.target.closest("[data-recent]");
-    if (r) { document.getElementById("homeName").value = r.dataset.recent; hs.requestSubmit(); }
-  };
   if (hs) hs.onsubmit = (e) => {
     e.preventDefault();
     document.getElementById("settingsBtn").click();
@@ -259,7 +296,7 @@ async function showHome() {
 
 async function showGame(title) {
   state.title = title;
-  history.replaceState(null, "", "#" + encodeURIComponent(title.npCommunicationId));
+  history.replaceState(null, "", location.pathname + location.search + "#" + encodeURIComponent(title.npCommunicationId));
   app.innerHTML = `<p class="muted">Loading trophies…</p>`;
   state.groups = [];
   try { state.trophies = await loadTrophies(title); }
@@ -485,7 +522,7 @@ function bindGame() {
   };
   const share = document.getElementById("shareGameBtn");
   if (share) share.onclick = async () => {
-    const url = location.origin + location.pathname + "?player=" + encodeURIComponent(store.get("user").onlineId) + "#" + encodeURIComponent(title.npCommunicationId);
+    const url = location.origin + location.pathname + "?player=" + encodeURIComponent(state.user.onlineId) + "#" + encodeURIComponent(title.npCommunicationId);
     try { await navigator.clipboard.writeText(url); share.textContent = "✓ Link copied"; } catch { share.textContent = url; }
   };
   const cf = document.getElementById("cmpForm");
@@ -543,18 +580,18 @@ const dlg = document.getElementById("settings");
 const errEl = document.getElementById("settingsError");
 const showErr = (m) => { errEl.textContent = m; errEl.hidden = false; };
 document.getElementById("settingsBtn").onclick = async () => {
-  const { players } = LIVE ? { players: store.get("recentPlayers", []).map((onlineId) => ({ onlineId })) } : await loadIndex();
+  const { players } = LIVE ? { players: [] } : await loadIndex();
   document.getElementById("playerList").innerHTML = players.length
     ? players.map((p) => `<button type="button" class="chip" data-name="${esc(p.onlineId)}">${esc(p.onlineId)}</button>`).join("")
     : LIVE ? "" : `<span class="muted" style="font-size:14px">No players saved yet.</span>`;
-  document.getElementById("userInput").value = store.get("user")?.onlineId || "";
+  document.getElementById("userInput").value = state.user?.onlineId || "";
   errEl.hidden = true; dlg.showModal();
 };
 document.getElementById("playerList").onclick = (e) => {
   const b = e.target.closest("[data-name]");
   if (b) { document.getElementById("userInput").value = b.dataset.name; document.getElementById("connectBtn").click(); }
 };
-document.getElementById("homeBtn").onclick = showHome;
+document.getElementById("homeBtn").onclick = showLanding;
 document.getElementById("connectBtn").onclick = async () => {
   const name = document.getElementById("userInput").value.trim();
   errEl.hidden = true;
@@ -572,7 +609,7 @@ document.getElementById("connectBtn").onclick = async () => {
   }
   finally { btn.disabled = false; btn.textContent = "Show trophies"; }
 };
-document.getElementById("demoBtn").onclick = () => { store.del("user"); state.mode = "demo"; updateBadge(); dlg.close(); showHome(); };
+document.getElementById("demoBtn").onclick = () => { state.user = null; state.mode = "demo"; updateBadge(); dlg.close(); showHome(); };
 
 // ---------- add a game by pasting ----------
 const imp = document.getElementById("importDlg");
@@ -608,16 +645,15 @@ document.getElementById("impSave").onclick = () => {
 };
 
 // ---------- start ----------
+// Older versions saved the last player and recent searches on the device: remove them.
+store.del("user"); store.del("recentPlayers");
 const linked = new URLSearchParams(location.search).get("player");
 if (linked) {
   try { await choosePlayer(linked, true); state.mode = "live"; } catch { /* fall through to normal start */ }
-} else if (!store.get("user") && !LIVE) {
-  const { players } = await loadIndex();
-  if (players.length === 1) { store.set("user", players[0]); state.mode = "live"; }
 }
 updateBadge();
 const startId = decodeURIComponent(location.hash.slice(1));
-if (startId) {
+if (startId && state.mode === "live") {
   loadTitles().then((ts) => { const t = ts.find((x) => x.npCommunicationId === startId); t ? showGame(t) : showHome(); }).catch(showHome);
 } else showHome();
 document.getElementById("userInput").addEventListener("keydown", (e) => {

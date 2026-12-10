@@ -108,3 +108,12 @@ textarea.note { width: 100%; margin-top: 8px; font-size: 15px; }
 .tprog-label { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .pb-75 { background: var(--easy); } .pb-50 { background: var(--mid); } .pb-25 { background: var(--hard); } .pb-0 { background: var(--ultra); }
 .pb-75-text { color: var(--easy); } .pb-50-text { color: var(--mid); } .pb-25-text { color: var(--hard); } .pb-0-text { color: var(--ultra); }
+/* Landing page */
+.landing { max-width: 640px; margin: 6vh auto 0; text-align: center; }
+.landing h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.1; text-wrap: balance; margin-bottom: 10px; }
+.landsearch { display: flex; gap: 8px; margin: 22px 0 8px; }
+.landsearch input { flex: 1; min-width: 0; font-size: 18px; padding: 12px 14px; border-radius: 12px; }
+.landsearch button { font-size: 17px; padding: 12px 20px; border-radius: 12px; }
+.small { font-size: 13px; }
+.feats { text-align: left; margin: 26px auto 20px; padding-left: 20px; color: var(--muted); }
+.feats li { margin: 6px 0; } .feats strong { color: var(--text); }
